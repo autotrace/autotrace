@@ -1,0 +1,40 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# A closed -centerline loop must be written as a closed path in EPS, PDF,
+# EPD, sk, fig and EMF output, as #480 did for SVG.  They wrote it open, so
+# that its seam could be drawn as two line caps (issue #482).
+#
+# ring.png is 60x60, white, with a black circle 2 pixels wide.  Made with
+#   magick -size 60x60 xc:white +antialias -fill none -stroke black \
+#     -strokewidth 2 -draw "circle 30,30 30,12" -type grayscale \
+#     -define png:color-type=0 -strip ring.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace -centerline -output-format $1 -output-file $DIR/ring.$1 $DIR/ring.png ||
+        fail "cannot trace ring.png as $1"
+}
+
+for f in eps pdf epd sk fig emf; do
+    trace $f
+done
+
+grep -q '^closepath$' $DIR/ring.eps || fail "EPS: no closepath"
+grep -q '^h$' $DIR/ring.pdf || fail "PDF: no h"
+grep -q '^h$' $DIR/ring.epd || fail "EPD: no h"
+grep -q '^bC()$' $DIR/ring.sk || fail "sk: no bC()"
+# A closed X-spline is spline subtype 5, an open one 4.
+grep -q '^3 5 ' $DIR/ring.fig || fail "fig: not a closed X-spline"
+# EMR_CLOSEFIGURE: record type 61 and size 8, as little-endian 32-bit words.
+od -An -tx1 -v $DIR/ring.emf | tr -d ' \n' | grep -q '3d00000008000000' ||
+    fail "EMF: no CloseFigure record"
+
+rm -f $DIR/ring.eps $DIR/ring.pdf $DIR/ring.epd $DIR/ring.sk $DIR/ring.fig $DIR/ring.emf
+ok

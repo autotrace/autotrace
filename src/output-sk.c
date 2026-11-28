@@ -63,9 +63,9 @@ static void out_splines(FILE *file, spline_list_array_type shape)
                 CONTROL2(s).y, END_POINT(s).x, END_POINT(s).y);
     }
 
-    /* End the bezier object. If it's stroked do nothing otherwise
-       close the path. */
-    if (!stroke)
+    /* Close the path of a filled shape, and of a closed centerline such
+       as a ring, so that its stroke joins where it starts (#482).  */
+    if (!stroke || !list.open)
       fputs("bC()\n", file);
   }
 }
