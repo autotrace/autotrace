@@ -296,6 +296,9 @@ static gfloat parse_real(const gchar *s)
     colours on either side before tracing, so that each edge becomes one\n\
     outline rather than many thin ones.  Images without a few flat colours,\n\
     such as most photographs, are traced unchanged.\n\n\
+-svg-separate-paths: in SVG output, write each stroke of a -centerline\n\
+    trace as its own path element.  By default the strokes of one colour\n\
+    make up a single path, one subpath per stroke.\n\n\
 -tangent-surround <unsigned>: number of points on either side of a\n\
     point to consider when computing the tangent at that point; default is 3.\n\n\
 -report-progress: report tracing status in real time.\n\n\
@@ -341,6 +344,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"remove-adjacent-corners", 0, 0, 0},
                                   {"report-progress", 0, (int *)&report_progress, 1},
                                   {"snap-antialiasing", 0, 0, 0},
+                                  {"svg-separate-paths", 0, 0, 0},
                                   {"tangent-surround", 1, 0, 0},
                                   {"version", 0, (int *)&printed_version, 1},
                                   {"width-weight-factor", 1, 0, 0},
@@ -509,6 +513,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("remove-adjacent-corners"))
       fitting_opts->remove_adjacent_corners = TRUE;
+
+    else if (ARGUMENT_IS("svg-separate-paths"))
+      output_opts->svg_separate_paths = TRUE;
 
     else if (ARGUMENT_IS("tangent-surround"))
       fitting_opts->tangent_surround = atou(optarg);

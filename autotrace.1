@@ -59,6 +59,7 @@ autotrace \- converts bitmap image data into vector graphics
 .RB [ \-debug-arch ]
 .RB [ \-debug-bitmap ]
 .RB [ \-snap-antialiasing ]
+.RB [ \-svg-separate-paths ]
 .RB [ \-tangent-surround
 .IR " int" ]
 .RB [ \-version ]
@@ -330,6 +331,19 @@ photographs and gradients, are traced unchanged.
 Small text traces best with
 .B \-filter-iterations 0
 as well.
+.TP
+.B \-svg-separate-paths
+In SVG output, write each stroke of a
+.B \-centerline
+trace as its own
+.B path
+element, so that it can be selected and edited on its own.
+By default the strokes of one colour make up a single path, one subpath
+per stroke.
+Filled shapes are written as before, as their holes belong to their path.
+With
+.BR \-preserve-width ,
+each stroke is a path of its own anyway, to carry its width.
 .TP
 .BI \-tangent-surround " int"
 Consider the specified number of points to either side of a point 

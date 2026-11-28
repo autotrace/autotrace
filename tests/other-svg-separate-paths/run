@@ -1,0 +1,51 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -svg-separate-paths must write each stroke of a -centerline trace as its
+# own path element, with the same subpaths as without it, and leave filled
+# shapes as they are (issue #112).
+#
+# strokes.png is 80x60, white, with two black lines and a black circle,
+# 2 pixels wide.  Made with
+#   magick -size 80x60 xc:white +antialias -fill none -stroke black \
+#     -strokewidth 2 -draw "line 5,10 75,10" -draw "line 5,30 75,30" \
+#     -draw "circle 40,48 40,42" -type grayscale -define png:color-type=0 \
+#     -strip strokes.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg $DIR/strokes.png || fail "cannot trace strokes.png"
+}
+
+one=`trace -centerline` || exit 1
+sep=`trace -centerline -svg-separate-paths` || exit 1
+
+n=`echo "$one" | grep -c '<path'`
+test "$n" = 1 || fail "-centerline wrote $n paths, not 1"
+n=`echo "$sep" | grep -c '<path'`
+test "$n" = 3 || fail "-centerline -svg-separate-paths wrote $n paths, not 3"
+
+# The same strokes, one per path: the subpaths of the single path.
+d1=`echo "$one" | grep -o ' d="[^"]*"' | sed 's/ d="//; s/"$//'`
+d3=`echo "$sep" | grep -o ' d="[^"]*"' | sed 's/ d="//; s/"$//' | tr -d '\n'`
+test "$d1" = "$d3" || fail "the strokes differ: $d1 against $d3"
+for d in `echo "$sep" | grep -o ' d="[^"]*"' | sed 's/ d="//; s/"$//'`; do
+    case "$d" in
+    M*M*) fail "a path holds more than one stroke: $d" ;;
+    esac
+done
+
+# Filled shapes are written as before.
+a=`trace` || exit 1
+b=`trace -svg-separate-paths` || exit 1
+test "$a" = "$b" || fail "-svg-separate-paths changed a filled trace"
+a=`trace -background-color FFFFFF` || exit 1
+b=`trace -background-color FFFFFF -svg-separate-paths` || exit 1
+test "$a" = "$b" || fail "-svg-separate-paths changed a filled trace with -background-color"
+ok
