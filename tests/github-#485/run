@@ -1,0 +1,43 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# The EMF output of an empty trace must have a header that counts what is in
+# the file, and must not print a GLib critical.  The header counted the
+# records that delete the pen and the brush, which an empty trace never
+# selects, and freeing the colour list that no colour made printed
+# "g_array_free: assertion 'array' failed" (issue #485).
+#
+# white.png is 10x10 and all white, so it traces to nothing with -centerline
+# and with -background-color FFFFFF.  Made with
+#   magick -size 10x10 xc:white -type grayscale -define png:color-type=0 \
+#     -strip white.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+for opts in "-centerline" "-background-color FFFFFF"; do
+    err=`autotrace $opts -output-format emf -output-file $DIR/white.emf $DIR/white.png 2>&1` || {
+        rm -f $DIR/white.emf
+        fail "cannot trace white.png with $opts: $err"
+    }
+    case "$err" in
+    *CRITICAL*)
+        rm -f $DIR/white.emf
+        fail "$opts: $err"
+        ;;
+    esac
+    # nBytes, the file's size in bytes, is the little-endian 32-bit word at
+    # offset 48 of the header record; read it byte by byte, whatever the
+    # host's byte order.
+    size=`wc -c < $DIR/white.emf | tr -d ' '`
+    nbytes=`od -An -tu1 -j48 -N4 $DIR/white.emf |
+        awk '{ for (i = 1; i <= NF; i++) b[n++] = $i }
+             END { print b[0] + 256 * (b[1] + 256 * (b[2] + 256 * b[3])) }'`
+    rm -f $DIR/white.emf
+    test "$nbytes" = "$size" || fail "$opts: the header says $nbytes bytes, the file has $size"
+done
+ok
