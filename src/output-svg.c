@@ -77,6 +77,12 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
       }
       last_color = list.color;
     }
+    /* A closed centerline, such as a ring, ends where it starts.  Close
+       it, so that the stroke joins there rather than ending in two caps
+       (#480).  It may share its path with other strokes, so close it
+       here, not where the path ends.  */
+    if (shape.centerline && !list.open)
+      fputs("z", file);
   }
   if (!(shape.centerline || list.open))
     fputs("z", file);
