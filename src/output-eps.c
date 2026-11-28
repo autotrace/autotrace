@@ -151,6 +151,10 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
         OUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
                      END_POINT(s).y, "c");
     }
+    /* A closed centerline, such as a ring, ends where it starts: close it,
+       so that its stroke joins there (#482).  */
+    if (shape.centerline && !list.open)
+      OUT_LINE("closepath");
     if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0)
       OUT_LINE((shape.centerline || list.open) ? "S" : "f");
   }

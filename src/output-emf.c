@@ -35,6 +35,7 @@
 #define ENMT_POLYBEZIERTO 5
 #define ENMT_BEGINPATH 59
 #define ENMT_ENDPATH 60
+#define ENMT_CLOSEFIGURE 61
 #define ENMT_FILLPATH 62
 #define ENMT_CREATEPEN 38
 #define ENMT_CREATEBRUSHINDIRECT 39
@@ -232,6 +233,17 @@ static int WriteBeginPath(FILE *fdes)
 
   if (fdes != NULL) {
     write32(fdes, ENMT_BEGINPATH);
+    write32(fdes, (uint32_t)recsize);
+  }
+  return recsize;
+}
+
+static int WriteCloseFigure(FILE *fdes)
+{
+  int recsize = sizeof(uint32_t) * 2;
+
+  if (fdes != NULL) {
+    write32(fdes, ENMT_CLOSEFIGURE);
     write32(fdes, (uint32_t)recsize);
   }
   return recsize;
@@ -496,6 +508,12 @@ static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type sha
       }
     }
 
+    // emf stats :: CloseFigure of a closed centerline
+    if (shape.centerline && !curr_list.open) {
+      nrecords++;
+      filesize += WriteCloseFigure(NULL);
+    }
+
     // emf stats :: EndPath + FillPath
     nrecords += 2;
     filesize += WriteEndPath(NULL) + WriteFillPath(NULL);
@@ -608,6 +626,11 @@ static void OutputEmf(FILE *fdes, EMFStats *stats, gchar *name, int width, int h
                             y_offset);
       }
     }
+
+    /* A closed centerline, such as a ring, ends where it starts: close the
+       figure, so that its stroke joins there (#482).  */
+    if (shape.centerline && !curr_list.open)
+      WriteCloseFigure(fdes);
 
     // output EndPath
     WriteEndPath(fdes);

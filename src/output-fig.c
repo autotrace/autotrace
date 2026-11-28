@@ -227,7 +227,9 @@ static void out_fig_splines(FILE *file, spline_list_array_type shape, int llx, i
     if (shape.centerline) {
       fig_fill = -1;
       fig_width = 1;
-      fig_spline_close = 4;
+      /* An open X-spline, or a closed one for a closed centerline such as
+         a ring, so that its stroke joins where it starts (#482).  */
+      fig_spline_close = list.open ? 4 : 5;
     } else {
       /* Use zero width lines - unit width is too thick */
       fig_fill = 20;

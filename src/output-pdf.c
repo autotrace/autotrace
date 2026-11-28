@@ -144,7 +144,8 @@ static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape)
     if (this_list == 0 || !at_color_equal(&list.color, &last_color)) {
       if (this_list > 0) {
         SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
-        /* In PDF a Stroke (S) or fill (f) causes an implicit closepath (h) -Paul Sladen */
+        /* A fill (f) closes each subpath; a stroke (S) does not, so a
+           closed centerline closes its own below.  */
       }
       SOUT("%.3f %.3f %.3f %s\n", (double)list.color.r / 255.0, (double)list.color.g / 255.0,
            (double)list.color.b / 255.0, (shape.centerline || list.open) ? "RG" : "rg");
@@ -161,6 +162,10 @@ static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape)
         SOUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
                       END_POINT(s).y, "c");
     }
+    /* A closed centerline, such as a ring, ends where it starts: close its
+       subpath, so that its stroke joins there (#482).  */
+    if (shape.centerline && !list.open)
+      SOUT_LINE("h");
   }
   if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0)
     SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
