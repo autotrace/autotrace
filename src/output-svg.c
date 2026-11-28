@@ -31,7 +31,7 @@ static gfloat stroke_width(spline_list_type list, gfloat width_weight_factor)
   return n ? 2 * sum / n / width_weight_factor : 0;
 }
 
-static void out_splines(FILE *file, spline_list_array_type shape, int height)
+static void out_splines(FILE *file, spline_list_array_type shape, int height, gboolean separate)
 {
   unsigned this_list;
   spline_list_type list;
@@ -46,7 +46,11 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height)
     list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
     first = SPLINE_LIST_ELT(list, 0);
 
-    if (this_list == 0 || widths || !at_color_equal(&list.color, &last_color)) {
+    /* With -svg-separate-paths, each stroke too, so that it can be
+       selected on its own (#112).  A filled outline stays in the path of
+       its colour, where its holes are.  */
+    if (this_list == 0 || widths || (separate && (shape.centerline || list.open)) ||
+        !at_color_equal(&list.color, &last_color)) {
       if (this_list > 0) {
         if (!(shape.centerline || list.open))
           fputs("z", file);
@@ -90,7 +94,7 @@ int output_svg_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ur
   fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", width,
           height);
 
-  out_splines(file, shape, height);
+  out_splines(file, shape, height, opts != NULL && opts->svg_separate_paths);
   fputs("</svg>\n", file);
 
   return 0;

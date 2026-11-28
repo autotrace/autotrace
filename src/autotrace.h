@@ -208,6 +208,12 @@ struct _at_input_opts_type {
 
 struct _at_output_opts_type {
   int dpi; /* DPI is used only in MIF output. */
+  /* SVG output: write each stroke of a centerline trace (one traced with
+     at_fitting_opts_type.centerline) as its own path element, not as a
+     subpath of the path of its colour.  Filled shapes are written as
+     without it, as their holes are subpaths of their path.  FALSE as set
+     by at_output_opts_new().  */
+  gboolean svg_separate_paths;
 };
 
 struct _at_bitmap {
