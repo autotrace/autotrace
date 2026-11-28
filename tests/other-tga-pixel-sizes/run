@@ -1,0 +1,50 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# The native TGA reader must read every pixel size it accepts: a 32-bit
+# image with an alpha channel, plain and RLE, traces as the same image
+# without alpha, a grey image with alpha as its grey channel alone, and a
+# colour-mapped image whose indices go past its map loads, in the colours
+# of its map and black.
+#
+# All are 13x7, made by hand: rgb24.tga and rgb24-rle.tga hold BGR pixels
+# whose colour tells their place apart, rgba32.tga and rgba32-rle.tga the
+# same with an alpha of 200, gray8.tga grey levels that graya16.tga has
+# with an alpha too, and pal-over.tga a map of 5 colours with indices up
+# to 255.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+autotrace -list-input-formats 2>&1 | grep tga | grep -q native ||
+    skip "this build reads TGA with ImageMagick or GraphicsMagick"
+
+trace() {
+    autotrace -output-format svg $DIR/$1.tga 2>&1 || fail "cannot trace $1.tga"
+}
+
+for pair in "rgba32 rgb24" "rgba32-rle rgb24-rle" "graya16 gray8"; do
+    set -- $pair
+    a=`trace $1` || exit 1
+    b=`trace $2` || exit 1
+    test "$a" = "$b" || fail "$1.tga does not trace as $2.tga"
+done
+
+out=`trace pal-over` || exit 1
+case "$out" in
+*"<path"*) ;;
+*) fail "pal-over.tga: no path: $out" ;;
+esac
+# Its map holds (30i, 20i, 10i) for i from 0 to 4; an index past it is
+# black.  Any other colour was read from beyond the map.
+for c in `echo "$out" | grep -o 'fill:#[0-9a-f]*' | sort -u`; do
+    case "$c" in
+    fill:#000000 | fill:#1e140a | fill:#3c2814 | fill:#5a3c1e | fill:#785028) ;;
+    *) fail "pal-over.tga: $c is not a colour of its map" ;;
+    esac
+done
+ok
