@@ -21,7 +21,7 @@ DIR=$1
 
 # The centre line runs through the centres of the pixels in rows and columns
 # 20 and 79, at 20.5 and 79.5 (issue #366).
-EXPECTED='M20.5 20.5L79.5 20.5L79.5 79.5L20.5 79.5L20.5 20.5'
+EXPECTED='M20.5 20.5L79.5 20.5L79.5 79.5L20.5 79.5L20.5 20.5z'
 
 failed=""
 
