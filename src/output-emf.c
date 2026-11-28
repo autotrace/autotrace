@@ -111,7 +111,9 @@ static void ColorListToColorTable(GArray **colors, uint32_t **table, int len)
   for (i = 0; i < len; i++)
     (*table)[i] = g_array_index(*colors, uint32_t, len - 1 - i);
 
-  g_array_free(*colors, TRUE);
+  /* An empty shape adds no colour, so the list was never made (#485).  */
+  if (*colors != NULL)
+    g_array_free(*colors, TRUE);
   *colors = NULL;
 }
 
@@ -519,14 +521,17 @@ static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type sha
     filesize += WriteEndPath(NULL) + WriteFillPath(NULL);
   }
 
-  // cleanup Pen and Brush
-  if (shape.centerline) {
+  // cleanup Pen and Brush, which OutputEmf() deletes only if it selected
+  // them: an empty shape selects none (#485)
+  if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0) {
+    if (shape.centerline) {
+      nrecords++;
+      filesize += WriteDeleteObject(NULL, 0);
+    }
+
     nrecords++;
     filesize += WriteDeleteObject(NULL, 0);
   }
-
-  nrecords++;
-  filesize += WriteDeleteObject(NULL, 0);
 
   // emf stats :: header + footer
   nrecords += 2;
