@@ -413,6 +413,22 @@ pixel_outline_list_type find_centerline_pixels(at_bitmap *bitmap, at_color bg_co
          bottom edge, and move clockwise.  This happens because of
          the order in which we look at the edges. */
       O_CLOCKWISE(outline) = clockwise;
+
+      /* The two walks from the starting pixel can go round a loop in
+         opposite directions and stop at the same pixel, each where the
+         other had been: the joined outline then ends at the pixel it
+         starts at.  The walks left the starting pixel in different
+         directions, so they reached that pixel by two different paths,
+         and the thinned image has a loop there.  Close it, and drop the
+         repeated pixel, as a loop found by one walk has it only once
+         (#483).  */
+      if (outline.open && O_LENGTH(outline) > 3 &&
+          O_COORDINATE(outline, 0).x == O_COORDINATE(outline, O_LENGTH(outline) - 1).x &&
+          O_COORDINATE(outline, 0).y == O_COORDINATE(outline, O_LENGTH(outline) - 1).y) {
+        g_array_remove_index(outline.data, O_LENGTH(outline) - 1);
+        outline.open = FALSE;
+      }
+
       if (O_LENGTH(outline) > 1) {
         restore_square_corners(&outline);
         append_pixel_outline(&outline_list, outline);

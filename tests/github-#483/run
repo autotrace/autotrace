@@ -1,0 +1,42 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -centerline must trace a loop as a closed path even when it is found by two
+# walks from one pixel that meet again: no subpath may end where it starts
+# without being closed.  The loop of a small ring with a tail was traced as
+# an open line from a point back to itself, with no z (issue #483).
+#
+# lollipop.png is 24x24, white, with a ring of radius 3 around (10,10) and
+# a diagonal tail from (14,14) to (20,20), both 2 pixels wide.  Made with
+#   magick -size 24x24 xc:white +antialias -fill none -stroke black \
+#     -strokewidth 2 -draw "circle 10,10 10,7" -draw "line 14,14 20,20" \
+#     -type grayscale -define png:color-type=0 -strip lollipop.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+d=`autotrace -centerline -output-format svg $DIR/lollipop.png | grep -o ' d="[^"]*"'` ||
+    fail "cannot trace lollipop.png"
+case "$d" in
+*z*) ;;
+*) fail "the loop is not closed:$d" ;;
+esac
+
+# Each subpath: is its last point its first, without z?
+open=`echo "$d" | sed 's/ d="//; s/"$//' | awk '{
+    gsub(/M/, "\nM")
+    k = split($0, s, "\n")
+    for (j = 1; j <= k; j++) {
+        if (s[j] == "" || s[j] ~ /z$/)
+            continue
+        n = split(s[j], t, /[MLC ]+/)
+        if (t[2] == t[n - 1] && t[3] == t[n])
+            print s[j]
+    }
+}'`
+test -z "$open" || fail "a subpath ends at its start without z: $open"
+ok
