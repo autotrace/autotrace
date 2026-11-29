@@ -23,21 +23,21 @@ DIR=$1
 width() {
     autotrace -centerline -preserve-width -background-color FFFFFF -output-format svg \
         -output-file $DIR/out.svg \
-        $DIR/$1.png || fail "cannot trace $1.png"
+        $DIR/$1.png || return 1
     w=`grep -o 'stroke-width:[0-9.]*' $DIR/out.svg | sed 's/stroke-width://'`
     rm -f $DIR/out.svg
     echo $w
 }
 
-black=`width black`
+black=`width black` || fail "cannot trace black.png"
 test -n "$black" || fail "no stroke width for the black bar"
 for g in g128 g180; do
-    w=`width $g`
+    w=`width $g` || fail "cannot trace $g.png"
     test "$w" = "$black" || fail "the $g bar is $w wide, the black one $black"
 done
 
 # The orange bar is 3 pixels high, as wide as a black one of 3 pixels.
-w=`width orange`
+w=`width orange` || fail "cannot trace orange.png"
 case "$w" in
 3.00) ;;
 *) fail "the orange bar is $w wide, not 3.00" ;;

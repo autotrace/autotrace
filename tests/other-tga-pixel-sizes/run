@@ -24,17 +24,17 @@ autotrace -list-input-formats 2>&1 | grep tga | grep -q native ||
     skip "this build reads TGA with ImageMagick or GraphicsMagick"
 
 trace() {
-    autotrace -output-format svg $DIR/$1.tga 2>&1 || fail "cannot trace $1.tga"
+    autotrace -output-format svg $DIR/$1.tga 2>&1
 }
 
 for pair in "rgba32 rgb24" "rgba32-rle rgb24-rle" "graya16 gray8"; do
     set -- $pair
-    a=`trace $1` || exit 1
-    b=`trace $2` || exit 1
+    a=`trace $1` || fail "cannot trace $1.tga: $a"
+    b=`trace $2` || fail "cannot trace $2.tga: $b"
     test "$a" = "$b" || fail "$1.tga does not trace as $2.tga"
 done
 
-out=`trace pal-over` || exit 1
+out=`trace pal-over` || fail "cannot trace pal-over.tga: $out"
 case "$out" in
 *"<path"*) ;;
 *) fail "pal-over.tga: no path: $out" ;;
