@@ -7,6 +7,10 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif /* Def: HAVE_CONFIG_H */
+
 #include "autotrace.h"
 #include "output.h"
 #include "output-pstoedit.h"
@@ -17,8 +21,13 @@
 #include <glib/gstdio.h>
 
 /* pstoedit.h is a C++ header; pstoedll.h is the C-compatible description of
-   the plain C entry points, meant for clients like us.  */
+   the plain C entry points, meant for clients like us.  Depending on
+   pstoedit.pc, the -I it gives reaches it directly or as pstoedit/.  */
+#ifdef HAVE_PSTOEDLL_H
+#include <pstoedll.h>
+#else
 #include <pstoedit/pstoedll.h>
+#endif
 
 extern pstoedit_checkversion_func pstoedit_checkversion;
 extern pstoedit_plainC_func pstoedit_plainC;
