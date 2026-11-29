@@ -20,11 +20,11 @@
 DIR=$1
 
 trace() {
-    autotrace "$@" -output-format svg $DIR/strokes.png || fail "cannot trace strokes.png"
+    autotrace "$@" -output-format svg $DIR/strokes.png
 }
 
-one=`trace -centerline` || exit 1
-sep=`trace -centerline -svg-separate-paths` || exit 1
+one=`trace -centerline` || fail "cannot trace strokes.png"
+sep=`trace -centerline -svg-separate-paths` || fail "cannot trace strokes.png"
 
 n=`echo "$one" | grep -c '<path'`
 test "$n" = 1 || fail "-centerline wrote $n paths, not 1"
@@ -42,10 +42,10 @@ for d in `echo "$sep" | grep -o ' d="[^"]*"' | sed 's/ d="//; s/"$//'`; do
 done
 
 # Filled shapes are written as before.
-a=`trace` || exit 1
-b=`trace -svg-separate-paths` || exit 1
+a=`trace` || fail "cannot trace strokes.png"
+b=`trace -svg-separate-paths` || fail "cannot trace strokes.png"
 test "$a" = "$b" || fail "-svg-separate-paths changed a filled trace"
-a=`trace -background-color FFFFFF` || exit 1
-b=`trace -background-color FFFFFF -svg-separate-paths` || exit 1
+a=`trace -background-color FFFFFF` || fail "cannot trace strokes.png"
+b=`trace -background-color FFFFFF -svg-separate-paths` || fail "cannot trace strokes.png"
 test "$a" = "$b" || fail "-svg-separate-paths changed a filled trace with -background-color"
 ok

@@ -25,17 +25,17 @@ DIR=$1
 
 width() {
     autotrace -centerline -preserve-width -background-color $2 -output-format svg \
-        -output-file $DIR/out.svg $DIR/$1.png || fail "cannot trace $1.png"
+        -output-file $DIR/out.svg $DIR/$1.png || return 1
     w=`grep -o 'stroke-width:[0-9.]*' $DIR/out.svg | sed 's/stroke-width://'`
     rm -f $DIR/out.svg
     echo $w
 }
 
 # A black bar along a pixel row is as wide on white as it is high (#453).
-w=`width grey C8C8C8`
+w=`width grey C8C8C8` || fail "cannot trace grey.png"
 test "$w" = 5.00 || fail "the bar on gray(200) is $w wide, not 5.00"
-w=`width pale FAFAFA`
+w=`width pale FAFAFA` || fail "cannot trace pale.png"
 test "$w" = 3.00 || fail "the bar on gray(250) is $w wide, not 3.00"
-w=`width blue 3080C0`
+w=`width blue 3080C0` || fail "cannot trace blue.png"
 test "$w" = "5.00 5.00" || fail "the bars on #3080C0 are $w wide, not 5.00 5.00"
 ok

@@ -20,8 +20,8 @@ DIR=$1
 autotrace -list-input-formats 2>&1 | grep tga | grep -q native ||
     skip "this build reads TGA with ImageMagick or GraphicsMagick"
 
-# fail is called outside the command substitutions, whose subshell its
-# cleanup would kill before the message got out (#491).
+# fail is called outside the command substitutions: inside, its message
+# would become the output, and the test would go on (#491).
 warnings() {
     autotrace -output-format svg -output-file /dev/null $DIR/$1.tga 2>&1
 }

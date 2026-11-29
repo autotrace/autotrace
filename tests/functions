@@ -53,6 +53,12 @@ ok() {
     exit 0
 }
 
+# Don't call fail, skip, ok, expected_fail or unexpected_ok, or a function
+# that calls one, inside a command substitution (`...` or $(...)): its
+# message becomes the substitution's value and its exit leaves only the
+# subshell, so the test goes on, or stops without the message (#491).
+# Let the function return non-zero, and call fail outside:
+# out=`trace x` || fail "cannot trace x"
 fail() {
     test -z "$@" && echo "failed" || echo "failed ($@)"
     cleanup
