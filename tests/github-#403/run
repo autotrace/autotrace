@@ -1,0 +1,43 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Despeckling works on images 32768 or more pixels wide or tall (#403).
+# It kept the size in a short, which turned negative there, and then did
+# nothing.
+#
+# Each image is white, with a black bar and a 2x2 speck of #f0f0f0, which
+# -despeckle-level 5 removes:
+#
+#   magick -size 32767x40 xc:white -fill black -draw "rectangle 100,5 300,30" \
+#     -fill "#f0f0f0" -draw "rectangle 5000,10 5001,11" -type truecolor \
+#     -define png:color-type=2 -strip w32767.png
+#
+# w32768.png is the same at 32768 pixels wide, w32768-grey.png the same
+# as a grey image (-type grayscale -define png:color-type=0), and
+# h32768.png the same turned on its side (40x32768, the bar at 5,100
+# 30,300, the speck at 10,5000 11,5001).
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+# The numbers of paths of the speck's colour and of the bar's.  fail is
+# called outside the command substitutions: inside, its message would
+# become the output, and the test would go on (#491).
+paths() {
+    out=`autotrace "$@" -output-format svg $DIR/$img.png` || return 1
+    # grep -c exits 1 when it counts 0, which is no failure here.
+    echo "`echo "$out" | grep -c 'fill:#f0f0f0'` `echo "$out" | grep -c 'fill:#000000'`"
+    return 0
+}
+
+for img in w32767 w32768 w32768-grey h32768; do
+    n=`paths` || fail "cannot trace $img.png"
+    test "$n" = "1 1" || fail "$img.png: $n paths of the speck's and the bar's colours, not 1 1"
+    n=`paths -despeckle-level 5` || fail "cannot despeckle $img.png"
+    test "$n" = "0 1" || fail "$img.png: $n paths of the speck's and the bar's colours after despeckling, not 0 1"
+done
+ok

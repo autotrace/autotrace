@@ -73,8 +73,15 @@ static gboolean span_stack_next(GArray *stack, cancel_hook *cancel, int *x, int 
 /* The same code handles 8 bit gray and 24 bit RGB images: PLANES is 1 or 3,
  * a pixel is PLANES consecutive bytes, and a "color index" is a pointer to
  * one such pixel.
+ *
+ * A bitmap can have up to 65535 x 65535 pixels, so the offsets of a pixel
+ * and of its byte in the mask are counted in gsize: in int they overflow
+ * past 2^31 bytes, for an RGB image past about 716 million pixels, and
+ * point outside the bitmap.  X and Y are never negative here.
  */
-#define PIXEL(bitmap, planes, width, x, y) ((bitmap) + (planes) * ((y) * (width) + (x)))
+#define PIXEL(bitmap, planes, width, x, y)                                                         \
+  ((bitmap) + (gsize)(planes) * ((gsize)(y) * (gsize)(width) + (gsize)(x)))
+#define MASK(mask, width, x, y) ((mask)[(gsize)(y) * (gsize)(width) + (gsize)(x)])
 
 static gboolean same_color(int planes, const unsigned char *a, const unsigned char *b)
 {
@@ -129,42 +136,43 @@ static int calc_error(int planes, const unsigned char *color1, const unsigned ch
  *   A mask array used to prevent backtracking over already counted pixels
  *
  * Returns:
- *   Number of adjacent pixels found having the same color
+ *   Number of adjacent pixels found having the same color.  A region can
+ *   be the whole bitmap, more pixels than an int holds.
  */
-static int find_size(/* in */ int planes,
-                     /* in */ unsigned char *index,
-                     /* in */ int x,
-                     /* in */ int y,
-                     /* in */ int width,
-                     /* in */ int height,
-                     /* in */ unsigned char *bitmap,
-                     /* in/out */ unsigned char *mask,
-                     /* in/out */ cancel_hook *cancel)
+static gsize find_size(/* in */ int planes,
+                       /* in */ unsigned char *index,
+                       /* in */ int x,
+                       /* in */ int y,
+                       /* in */ int width,
+                       /* in */ int height,
+                       /* in */ unsigned char *bitmap,
+                       /* in/out */ unsigned char *mask,
+                       /* in/out */ cancel_hook *cancel)
 {
-  int count = 0;
+  gsize count = 0;
   int x1, x2;
   g_autoptr(GArray) stack = g_array_new(FALSE, FALSE, sizeof(span_frame));
 
   do {
-    if (y < 0 || y >= height || mask[y * width + x] == 1 ||
+    if (y < 0 || y >= height || MASK(mask, width, x, y) == 1 ||
         !same_color(planes, PIXEL(bitmap, planes, width, x, y), index))
       continue;
 
     for (x1 = x; x1 >= 0 && same_color(planes, PIXEL(bitmap, planes, width, x1, y), index) &&
-                 mask[y * width + x1] != 1;
+                 MASK(mask, width, x1, y) != 1;
          x1--)
       ;
     x1++;
 
     for (x2 = x; x2 < width && same_color(planes, PIXEL(bitmap, planes, width, x2, y), index) &&
-                 mask[y * width + x2] != 1;
+                 MASK(mask, width, x2, y) != 1;
          x2++)
       ;
     x2--;
 
-    count += x2 - x1 + 1;
+    count += (gsize)(x2 - x1 + 1);
     for (x = x1; x <= x2; x++)
-      mask[y * width + x] = 1;
+      MASK(mask, width, x, y) = 1;
 
     span_stack_push(stack, x1, x2, y);
   } while (span_stack_next(stack, cancel, &x, &y));
@@ -207,7 +215,7 @@ static void find_most_similar_neighbor(/* in */ int planes,
   assert(closest_index != NULL);
 
   do {
-    if (y < 0 || y >= height || mask[y * width + x] == 2)
+    if (y < 0 || y >= height || MASK(mask, width, x, y) == 2)
       continue;
 
     temp = PIXEL(bitmap, planes, width, x, y);
@@ -250,7 +258,7 @@ static void find_most_similar_neighbor(/* in */ int planes,
     }
 
     for (x = x1; x <= x2; x++)
-      mask[y * width + x] = 2;
+      MASK(mask, width, x, y) = 2;
 
     span_stack_push(stack, x1, x2, y);
   } while (span_stack_next(stack, cancel, &x, &y));
@@ -278,13 +286,13 @@ static void fill(/* in */ int planes,
   g_autoptr(GArray) stack = g_array_new(FALSE, FALSE, sizeof(span_frame));
 
   do {
-    if (y < 0 || y >= height || mask[y * width + x] != 2)
+    if (y < 0 || y >= height || MASK(mask, width, x, y) != 2)
       continue;
 
-    for (x1 = x; x1 >= 0 && mask[y * width + x1] == 2; x1--)
+    for (x1 = x; x1 >= 0 && MASK(mask, width, x1, y) == 2; x1--)
       ;
     x1++;
-    for (x2 = x; x2 < width && mask[y * width + x2] == 2; x2++)
+    for (x2 = x; x2 < width && MASK(mask, width, x2, y) == 2; x2++)
       ;
     x2--;
 
@@ -292,7 +300,7 @@ static void fill(/* in */ int planes,
 
     for (x = x1; x <= x2; x++) {
       set_color(planes, PIXEL(bitmap, planes, width, x, y), to_index);
-      mask[y * width + x] = 3;
+      MASK(mask, width, x, y) = 3;
     }
 
     span_stack_push(stack, x1, x2, y);
@@ -315,20 +323,20 @@ static void ignore(/* in */ int x,
   g_autoptr(GArray) stack = g_array_new(FALSE, FALSE, sizeof(span_frame));
 
   do {
-    if (y < 0 || y >= height || mask[y * width + x] != 1)
+    if (y < 0 || y >= height || MASK(mask, width, x, y) != 1)
       continue;
 
-    for (x1 = x; x1 >= 0 && mask[y * width + x1] == 1; x1--)
+    for (x1 = x; x1 >= 0 && MASK(mask, width, x1, y) == 1; x1--)
       ;
     x1++;
-    for (x2 = x; x2 < width && mask[y * width + x2] == 1; x2++)
+    for (x2 = x; x2 < width && MASK(mask, width, x2, y) == 1; x2++)
       ;
     x2--;
 
     assert(x1 >= 0 && x2 < width);
 
     for (x = x1; x <= x2; x++)
-      mask[y * width + x] = 3;
+      MASK(mask, width, x, y) = 3;
 
     span_stack_push(stack, x1, x2, y);
   } while (span_stack_next(stack, cancel, &x, &y));
@@ -423,11 +431,11 @@ static void despeckle_iteration(/* in */ int planes,
                                 /* in/out */ cancel_hook *cancel)
 {
   int x, y;
-  int current_size;
+  gsize current_size;
   int tightness;
 
   /* Size doubles each iteration level, so current_size = 2^level */
-  current_size = 1 << level;
+  current_size = (gsize)1 << level;
   tightness = (int)(noise_max / (1.0 + adaptive_tightness * level));
 
   gsize npixels = (gsize)width * height;
@@ -438,8 +446,8 @@ static void despeckle_iteration(/* in */ int planes,
     for (x = 0; x < width; x++) {
       /* A pixel recolor() changed is looked at again, since it may now
          belong to a bigger region.  */
-      while (mask[y * width + x] == 0) {
-        int size;
+      while (MASK(mask, width, x, y) == 0) {
+        gsize size;
 
         size = find_size(planes, PIXEL(bitmap, planes, width, x, y), x, y, width, height, bitmap,
                          mask, cancel);
@@ -492,7 +500,11 @@ void despeckle(/* in/out */ at_bitmap *bitmap,
                /* exception handling */ at_exception_type *excep)
 {
   int i, planes, max_level;
-  short width, height;
+  /* Not short: a bitmap can be up to 65535 pixels wide and high, and in a
+     short a size of 32768 or more turned negative, which turned
+     despeckling off.  */
+  int width, height;
+  double npixels;
   unsigned char *bits;
   double noise_max, adaptive_tightness;
 
@@ -501,7 +513,11 @@ void despeckle(/* in/out */ at_bitmap *bitmap,
   width = AT_BITMAP_WIDTH(bitmap);
   height = AT_BITMAP_HEIGHT(bitmap);
   bits = AT_BITMAP_BITS(bitmap);
-  max_level = (int)(log(width * height) / log(2.0) - 0.5);
+  /* At most 65535 x 65535 pixels, so max_level is at most 31, and the
+     sizes of the iterations, 2^0 to 2^30, fit.  An empty bitmap has
+     nothing to despeckle; its log would be -inf.  */
+  npixels = (double)width * height;
+  max_level = npixels >= 1.0 ? (int)(log(npixels) / log(2.0) - 0.5) : 0;
   if (level > max_level)
     level = max_level;
   adaptive_tightness = (noise_removal * (1.0 + tightness * level) - 1.0) / level;
