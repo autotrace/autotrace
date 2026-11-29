@@ -1,0 +1,48 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# A TGA 2.0 file goes on after its pixels: an extension area, and a footer
+# that ends in the signature TRUEVISION-XFILE.  The native reader must read
+# it without warning about extra data (#490), but still warn about bytes
+# after the pixels that are no footer.
+#
+# All are the same 12x8 image, made by hand: v1.tga as TGA 1.0, v2.tga
+# and v2-rle.tga as TGA 2.0, plain and RLE, and junk.tga as v1.tga with
+# 23 bytes of text after it.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+autotrace -list-input-formats 2>&1 | grep tga | grep -q native ||
+    skip "this build reads TGA with ImageMagick or GraphicsMagick"
+
+# fail is called outside the command substitutions, whose subshell its
+# cleanup would kill before the message got out (#491).
+warnings() {
+    autotrace -output-format svg -output-file /dev/null $DIR/$1.tga 2>&1
+}
+
+for f in v1 v2 v2-rle; do
+    out=`warnings $f` || fail "cannot trace $f.tga: $out"
+    test -z "$out" || fail "$f.tga: $out"
+done
+out=`warnings junk` || fail "cannot trace junk.tga: $out"
+case "$out" in
+*"too much input data"*) ;;
+*) fail "junk.tga: no warning about the bytes after its pixels: $out" ;;
+esac
+
+# The footer changes nothing in the trace.
+trace() {
+    autotrace -output-format svg $DIR/$1.tga 2>/dev/null
+}
+v1=`trace v1` || fail "cannot trace v1.tga"
+for f in v2 v2-rle; do
+    out=`trace $f` || fail "cannot trace $f.tga"
+    test "$out" = "$v1" || fail "$f.tga does not trace as v1.tga"
+done
+ok
