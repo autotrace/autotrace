@@ -1,0 +1,38 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# The native TGA reader must honour all four origins a TGA file can give:
+# the same image stored from the top left, top right, bottom left and
+# bottom right traces the same (#489).
+#
+# All are 24x16, made by hand: red top left, green top right, blue bottom
+# left and yellow bottom right, each file's rows and pixels in the order
+# its descriptor byte says.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+autotrace -list-input-formats 2>&1 | grep tga | grep -q native ||
+    skip "this build reads TGA with ImageMagick or GraphicsMagick"
+
+# fail is called outside the command substitution, whose subshell its
+# cleanup would kill before the message got out (#491).
+trace() {
+    autotrace -output-format svg $DIR/orient-$1.tga 2>&1
+}
+
+tl=`trace tl` || fail "cannot trace orient-tl.tga: $tl"
+# The top-left quadrant is red, at (0, 0).
+case "$tl" in
+*'fill:#ff0000; stroke:none;" d="M0 0'*) ;;
+*) fail "orient-tl.tga: no red at the top left: $tl" ;;
+esac
+for o in tr bl br; do
+    out=`trace $o` || fail "cannot trace orient-$o.tga: $out"
+    test "$out" = "$tl" || fail "orient-$o.tga does not trace as orient-tl.tga"
+done
+ok
