@@ -449,12 +449,13 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
     image = at_bitmap_init(area, width, height, 3);
     dst = image.bitmap;
     for (y = 0; y < height; y++) {
-      /* Bitmap rows run from the top.  A file whose rows run from the
-         bottom is mirrored vertically; one whose pixels run from the
-         right, horizontally, unless it is mirrored vertically too.  */
+      /* Bitmap rows run from the top and pixels from the left.  A file
+         whose rows run from the bottom is mirrored vertically, and one
+         whose pixels run from the right horizontally; one whose origin
+         is the bottom right, both.  */
       unsigned sy = vertrev ? height - 1u - y : y;
       for (x = 0; x < width; x++) {
-        unsigned sx = (horzrev && !vertrev) ? width - 1u - x : x;
+        unsigned sx = horzrev ? width - 1u - x : x;
         const unsigned char *src = raw + sy * rowbytes + (gsize)sx * bpp;
 
         if (itype == INDEXED) {
