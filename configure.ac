@@ -92,6 +92,9 @@ AC_ARG_WITH(magick,
   [AS_HELP_STRING([--with-magick=LIB],
    [select library to use for images (options: GraphicsMagick (default) or ImageMagick)])],
    ,[with_magick=GraphicsMagick])
+AS_CASE([$with_magick],
+	[yes|no|GraphicsMagick|ImageMagick], [],
+	[AC_MSG_ERROR([--with-magick takes GraphicsMagick, ImageMagick, yes or no, not '$with_magick'])])
 
 HAVE_MAGICK=yes
 HAVE_MAGICK_READERS=no
@@ -160,6 +163,9 @@ dnl
 AC_ARG_WITH(png,
 [  --with-png  compile with png (default)
   --without-png  compile without png],,with_png=yes)
+dnl Anything but yes and no used to disable it quietly (#494).
+AS_CASE([$with_png], [yes|no], [],
+	[AC_MSG_ERROR([--with-png takes yes or no, not '$with_png'; for a libpng installed elsewhere, add its pkgconfig directory to PKG_CONFIG_PATH])])
 
 HAVE_LIBPNG=no
 if test "x${with_png}" = xyes; then
@@ -186,6 +192,9 @@ HAVE_LIBPSTOEDIT=no
 AC_ARG_WITH(pstoedit,
 [  --with-pstoedit link with pstoedit library (default)
   --without-pstoedit do not link with pstoedit library],,with_pstoedit=yes)
+dnl Anything but yes and no used to disable it quietly (#494).
+AS_CASE([$with_pstoedit], [yes|no], [],
+	[AC_MSG_ERROR([--with-pstoedit takes yes or no, not '$with_pstoedit'; for a pstoedit installed elsewhere, add its pkgconfig directory to PKG_CONFIG_PATH])])
 if test "x${with_pstoedit}" = xyes; then
 	PKG_CHECK_MODULES([LIBPSTOEDIT],
 			  [pstoedit >= 3.32.0],
