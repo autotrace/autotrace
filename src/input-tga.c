@@ -28,12 +28,6 @@
 #define INDEXEDA 2
 #define GRAY 3
 #define RGB 5
-#define INDEXED_IMAGE 1
-#define INDEXEDA_IMAGE 2
-#define GRAY_IMAGE 3
-#define GRAYA_IMAGE 4
-#define RGB_IMAGE 5
-#define RGBA_IMAGE 6
 
 struct tga_header {
   unsigned char idLength;
@@ -206,6 +200,24 @@ static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp, rle
   return nelems;
 }
 
+/* Whether what follows offset END of FP ends in a TGA 2.0 file's footer:
+   26 bytes at the end of the file, the last 18 of them its signature.
+   What comes between, the file's developer and extension areas, is not
+   looked at.  */
+static gboolean tga_footer_follows(FILE *fp, long end)
+{
+  static const char signature[] = "TRUEVISION-XFILE.";
+  unsigned char footer[26];
+  long at;
+
+  if (end < 0 || fseek(fp, -(long)sizeof(footer), SEEK_END) != 0)
+    return FALSE;
+  at = ftell(fp);
+  if (at < end || fread(footer, sizeof(footer), 1, fp) != 1)
+    return FALSE;
+  return memcmp(footer + 8, signature, sizeof(signature)) == 0;
+}
+
 static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *exp)
 {
   at_bitmap image = at_bitmap_init(0, 0, 0, 1);
@@ -216,7 +228,7 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
   int pelbytes;
   int rle;
   unsigned cmap_entries = 0; /* entries in CMAP */
-  int itype, dtype;
+  int itype;
   unsigned char *cmap = NULL;
 
   /* Find out whether the image is horizontally or vertically reversed. */
@@ -272,33 +284,18 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
                               "TGA: index sizes other than 8 bits are unimplemented");
       return image;
     }
-
-    if (abpp)
-      dtype = INDEXEDA_IMAGE;
-    else
-      dtype = INDEXED_IMAGE;
     break;
 
   case TGA_TYPE_GRAY_RLE:
     rle = 1;
   case TGA_TYPE_GRAY:
     itype = GRAY;
-
-    if (abpp)
-      dtype = GRAYA_IMAGE;
-    else
-      dtype = GRAY_IMAGE;
     break;
 
   case TGA_TYPE_COLOR_RLE:
     rle = 1;
   case TGA_TYPE_COLOR:
     itype = RGB;
-
-    if (abpp)
-      dtype = RGBA_IMAGE;
-    else
-      dtype = RGB_IMAGE;
     break;
 
   default: {
@@ -410,6 +407,7 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
     rle_state state = {{0}, 0, 0};
     int (*myfread)(unsigned char *, int, int, FILE *, rle_state *) = rle ? rle_fread : std_fread;
     int badread = 0;
+    long end;
 
     if (npix == 0) {
       g_free(cmap);
@@ -442,7 +440,9 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
       }
     }
 
-    if (fgetc(fp) != EOF) {
+    /* A TGA 2.0 file goes on after its pixels, up to its footer.  */
+    end = ftell(fp);
+    if (fgetc(fp) != EOF && !tga_footer_follows(fp, end)) {
       at_exception_warning(exp, "TGA: too much input data, ignoring extra datum");
     }
 
