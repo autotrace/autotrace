@@ -31,20 +31,51 @@ typedef struct {
   int dy; /* -1: the row above is next, +1: the row below is next */
 } span_frame;
 
-static void span_stack_push(GArray *stack, int x1, int x2, int y)
+/* The most frames a span stack may hold: 1 GiB of them.  The stack holds
+ * every segment of the path to the current one, so a region shaped like a
+ * long corridor one pixel wide, as an image can be made to have, needs
+ * about one frame for every two of the image's pixels.  GLib before 2.72
+ * counts a GArray's bytes in guint, and past 2^31 of them reallocates it
+ * to 16 bytes and writes beyond them; a stack that would hold more than
+ * this stops despeckling with an error instead.
+ */
+#define SPAN_STACK_MAX ((guint)((1u << 30) / sizeof(span_frame)))
+
+/* What the flood fills of a despeckling share: the client's cancel, and
+ * whether one of them stopped because its stack was full.
+ */
+typedef struct {
+  cancel_hook *cancel;
+  gboolean too_deep;
+} walk_state;
+
+/* Whether the flood fills are to stop: the client cancelled, or a stack
+ * was full.
+ */
+static gboolean walk_stopped(const walk_state *walk)
+{
+  return walk->too_deep || was_cancelled(walk->cancel);
+}
+
+static void span_stack_push(GArray *stack, walk_state *walk, int x1, int x2, int y)
 {
   span_frame frame = {x1, x2, y, x1, -1};
 
+  if (stack->len >= SPAN_STACK_MAX) {
+    walk->too_deep = TRUE;
+    return;
+  }
   g_array_append_val(stack, frame);
 }
 
 /* Fetch the next (x, y) to visit.  Returns FALSE once every pending segment
- * has been fully processed, or once CANCEL says to cancel: a region can be
- * the whole image, so a flood fill asks every million or so steps.
+ * has been fully processed, once the stack was full, or once the client
+ * says to cancel: a region can be the whole image, so a flood fill asks
+ * every million or so steps.
  */
-static gboolean span_stack_next(GArray *stack, cancel_hook *cancel, int *x, int *y)
+static gboolean span_stack_next(GArray *stack, walk_state *walk, int *x, int *y)
 {
-  if (cancel_after_steps(cancel, 1))
+  if (walk->too_deep || cancel_after_steps(walk->cancel, 1))
     return FALSE;
   while (stack->len > 0) {
     span_frame *frame = &g_array_index(stack, span_frame, stack->len - 1);
@@ -147,7 +178,7 @@ static gsize find_size(/* in */ int planes,
                        /* in */ int height,
                        /* in */ unsigned char *bitmap,
                        /* in/out */ unsigned char *mask,
-                       /* in/out */ cancel_hook *cancel)
+                       /* in/out */ walk_state *walk)
 {
   gsize count = 0;
   int x1, x2;
@@ -174,8 +205,8 @@ static gsize find_size(/* in */ int planes,
     for (x = x1; x <= x2; x++)
       MASK(mask, width, x, y) = 1;
 
-    span_stack_push(stack, x1, x2, y);
-  } while (span_stack_next(stack, cancel, &x, &y));
+    span_stack_push(stack, walk, x1, x2, y);
+  } while (span_stack_next(stack, walk, &x, &y));
 
   return count;
 }
@@ -205,7 +236,7 @@ static void find_most_similar_neighbor(/* in */ int planes,
                                        /* in */ int height,
                                        /* in */ unsigned char *bitmap,
                                        /* in/out */ unsigned char *mask,
-                                       /* in/out */ cancel_hook *cancel)
+                                       /* in/out */ walk_state *walk)
 {
   int x1, x2;
   int temp_error;
@@ -260,8 +291,8 @@ static void find_most_similar_neighbor(/* in */ int planes,
     for (x = x1; x <= x2; x++)
       MASK(mask, width, x, y) = 2;
 
-    span_stack_push(stack, x1, x2, y);
-  } while (span_stack_next(stack, cancel, &x, &y));
+    span_stack_push(stack, walk, x1, x2, y);
+  } while (span_stack_next(stack, walk, &x, &y));
 }
 
 /* Fill - change the color of a blob
@@ -280,7 +311,7 @@ static void fill(/* in */ int planes,
                  /* in */ int height,
                  /* in/out */ unsigned char *bitmap,
                  /* in/out */ unsigned char *mask,
-                 /* in/out */ cancel_hook *cancel)
+                 /* in/out */ walk_state *walk)
 {
   int x1, x2;
   g_autoptr(GArray) stack = g_array_new(FALSE, FALSE, sizeof(span_frame));
@@ -303,8 +334,8 @@ static void fill(/* in */ int planes,
       MASK(mask, width, x, y) = 3;
     }
 
-    span_stack_push(stack, x1, x2, y);
-  } while (span_stack_next(stack, cancel, &x, &y));
+    span_stack_push(stack, walk, x1, x2, y);
+  } while (span_stack_next(stack, walk, &x, &y));
 }
 
 /* Ignore - blob is big enough, mask it off
@@ -317,7 +348,7 @@ static void ignore(/* in */ int x,
                    /* in */ int width,
                    /* in */ int height,
                    /* in/out */ unsigned char *mask,
-                   /* in/out */ cancel_hook *cancel)
+                   /* in/out */ walk_state *walk)
 {
   int x1, x2;
   g_autoptr(GArray) stack = g_array_new(FALSE, FALSE, sizeof(span_frame));
@@ -338,8 +369,8 @@ static void ignore(/* in */ int x,
     for (x = x1; x <= x2; x++)
       MASK(mask, width, x, y) = 3;
 
-    span_stack_push(stack, x1, x2, y);
-  } while (span_stack_next(stack, cancel, &x, &y));
+    span_stack_push(stack, walk, x1, x2, y);
+  } while (span_stack_next(stack, walk, &x, &y));
 }
 
 /* Recolor - conditionally change a feature's color to the closest color of all
@@ -367,7 +398,7 @@ static gboolean recolor(/* in */ int planes,
                         /* in */ int height,
                         /* in/out */ unsigned char *bitmap,
                         /* in/out */ unsigned char *mask,
-                        /* in/out */ cancel_hook *cancel)
+                        /* in/out */ walk_state *walk)
 {
   unsigned char *index, *to_index;
   int error_amt;
@@ -386,9 +417,9 @@ static gboolean recolor(/* in */ int planes,
     max_error = (int)(3.0 * adaptive_tightness * adaptive_tightness);
 
   find_most_similar_neighbor(planes, index, &to_index, &error_amt, x, y, width, height, bitmap,
-                             mask, cancel);
-  /* A cancelled search may not have seen the nearest neighbour.  */
-  if (was_cancelled(cancel))
+                             mask, walk);
+  /* A stopped search may not have seen the nearest neighbour.  */
+  if (walk_stopped(walk))
     return FALSE;
 
   /* This condition only fails if the bitmap is all the same color */
@@ -400,11 +431,12 @@ static gboolean recolor(/* in */ int planes,
      */
 
     if (calc_error(planes, index, to_index) > max_error)
-      fill(planes, index, x, y, width, height, bitmap, mask, cancel);
+      fill(planes, index, x, y, width, height, bitmap, mask, walk);
     else {
-      fill(planes, to_index, x, y, width, height, bitmap, mask, cancel);
+      fill(planes, to_index, x, y, width, height, bitmap, mask, walk);
 
-      return TRUE;
+      /* A full stack stopped the fill part of the way.  */
+      return !walk->too_deep;
     }
   }
 
@@ -428,7 +460,7 @@ static void despeckle_iteration(/* in */ int planes,
                                 /* in */ int width,
                                 /* in */ int height,
                                 /* in/out */ unsigned char *bitmap,
-                                /* in/out */ cancel_hook *cancel)
+                                /* in/out */ walk_state *walk)
 {
   int x, y;
   gsize current_size;
@@ -441,7 +473,7 @@ static void despeckle_iteration(/* in */ int planes,
   gsize npixels = (gsize)width * height;
   g_autofree unsigned char *mask = g_new0(unsigned char, npixels);
   for (y = 0; y < height; y++) {
-    if (cancel_requested(cancel))
+    if (cancel_requested(walk->cancel))
       return;
     for (x = 0; x < width; x++) {
       /* A pixel recolor() changed is looked at again, since it may now
@@ -450,19 +482,24 @@ static void despeckle_iteration(/* in */ int planes,
         gsize size;
 
         size = find_size(planes, PIXEL(bitmap, planes, width, x, y), x, y, width, height, bitmap,
-                         mask, cancel);
-        /* A cancelled walk counted only part of the region.  */
-        if (was_cancelled(cancel))
+                         mask, walk);
+        /* A stopped walk counted only part of the region.  */
+        if (walk_stopped(walk))
           return;
 
         assert(size > 0);
 
         if (size >= current_size) {
-          ignore(x, y, width, height, mask, cancel);
+          ignore(x, y, width, height, mask, walk);
+          if (walk->too_deep)
+            return;
           break;
         }
-        if (!recolor(planes, tightness, x, y, width, height, bitmap, mask, cancel))
+        if (!recolor(planes, tightness, x, y, width, height, bitmap, mask, walk)) {
+          if (walk_stopped(walk))
+            return;
           break;
+        }
       }
     }
   }
@@ -500,6 +537,7 @@ void despeckle(/* in/out */ at_bitmap *bitmap,
                /* exception handling */ at_exception_type *excep)
 {
   int i, planes, max_level;
+  walk_state walk = {cancel, FALSE};
   /* Not short: a bitmap can be up to 65535 pixels wide and high, and in a
      short a size of 32768 or more turned negative, which turned
      despeckling off.  */
@@ -528,6 +566,11 @@ void despeckle(/* in/out */ at_bitmap *bitmap,
     return;
   }
 
-  for (i = 0; i < level && !cancel_requested(cancel); i++)
-    despeckle_iteration(planes, i, adaptive_tightness, noise_max, width, height, bits, cancel);
+  for (i = 0; i < level && !walk.too_deep && !cancel_requested(cancel); i++)
+    despeckle_iteration(planes, i, adaptive_tightness, noise_max, width, height, bits, &walk);
+
+  if (walk.too_deep) {
+    LOG("despeckle: a region needs more than %u stack frames", SPAN_STACK_MAX);
+    at_exception_fatal(excep, "despeckle: a region of the image is too intricate to despeckle");
+  }
 }
