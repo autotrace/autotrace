@@ -194,6 +194,17 @@ if test "x${with_pstoedit}" = xyes; then
 			   AC_DEFINE(HAVE_LIBPSTOEDIT,1,[Define to 1 if the pstoedit library is available])
 			   ],
 			  )
+	dnl pstoedit.pc gives either the directory that holds pstoedll.h
+	dnl (Fedora, Homebrew 4.4) or its parent (Homebrew 4.3), so look
+	dnl for it both ways (#493).
+	save_CPPFLAGS=$CPPFLAGS
+	CPPFLAGS="$CPPFLAGS $LIBPSTOEDIT_CFLAGS"
+	AC_CHECK_HEADERS([pstoedll.h pstoedit/pstoedll.h], [break])
+	CPPFLAGS=$save_CPPFLAGS
+	if test "x$ac_cv_header_pstoedll_h" != xyes &&
+	   test "x$ac_cv_header_pstoedit_pstoedll_h" != xyes; then
+		AC_MSG_ERROR([pstoedit found, but not its pstoedll.h])
+	fi
 else
 AC_MSG_WARN([pstoedit output functions are disabled from command line.])
 fi
