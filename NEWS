@@ -1,3 +1,23 @@
+What's new in AutoTrace 0.31.14?
+This release is API and ABI compatible with 0.31.13 (libautotrace.so.3).
+It fixes two memory-safety vulnerabilities in the native image readers,
+the ones a build configured --without-magick uses, including the Windows
+installers; a build with ImageMagick reads most files through it, but
+both readers are still reachable from the autotrace program and from
+libautotrace clients such as at_bitmap_read().
+
+Security:
+- the native TGA reader allocated the image at three bytes a pixel and
+  read the file's pixels into it at their own size, so a 32-bit image,
+  with an alpha channel, wrote past the end of the heap block and
+  corrupted it; it also counted sizes in int, kept its RLE decoder state
+  in file-scope statics shared between images, and read a colour map at
+  indices it never checked (GHSA-c4w4-hw85-3m6v).
+- the native PNM reader left the loader function pointer uninitialised
+  for a file of an unknown type, for example P7 (PAM), and the guard
+  that should have rejected it read that uninitialised memory and could
+  call it (GHSA-rgh6-2qv6-hx52).
+
 What's new in AutoTrace 0.31.13?
 This release is API and ABI compatible with 0.31.12 (libautotrace.so.3).
 
