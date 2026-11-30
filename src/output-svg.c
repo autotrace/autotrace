@@ -84,7 +84,9 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
     if (shape.centerline && !list.open)
       fputs("z", file);
   }
-  if (!(shape.centerline || list.open))
+  /* With no spline lists the loop never ran and `list` is unset, so guard
+     this read the way the other writers do (output-pdf.c, output-eps.c). */
+  if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0 && !(shape.centerline || list.open))
     fputs("z", file);
   if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0)
     fputs("\"/>\n", file);
