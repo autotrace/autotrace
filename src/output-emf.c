@@ -72,12 +72,12 @@ typedef struct {
   int ncolors;
   int nrecords;
   int filesize;
+  uint32_t *color_table; /* built in GetEmfStats(), used and freed in OutputEmf() */
 } EMFStats;
 
-/* globals */
-
-static GArray *color_list = NULL;    /* colours (uint32_t) in order of first use */
-static uint32_t *color_table = NULL; /* Color table */
+/* The colour list is a local of GetEmfStats() and the colour table lives in
+   EMFStats, rather than at file scope, so that concurrent EMF writes from a
+   library client don't share them and free the same pointer twice. */
 
 /* color list & table functions */
 
@@ -435,6 +435,7 @@ static int WriteHeader(FILE *fdes, gchar *name, int width, int height, int fsize
 static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type shape)
 {
   unsigned int this_list, this_spline;
+  GArray *color_list = NULL; /* colours (uint32_t) in order of first use */
   int ncolors = 0;
   int nrecords = 0;
   int filesize = 0;
@@ -546,7 +547,7 @@ static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type sha
   stats->filesize = filesize;
 
   // convert the color list into a color table
-  ColorListToColorTable(&color_list, &color_table, ncolors);
+  ColorListToColorTable(&color_list, &stats->color_table, ncolors);
 }
 
 // EMF output
@@ -579,16 +580,16 @@ static void OutputEmf(FILE *fdes, EMFStats *stats, gchar *name, int width, int h
     curr_color = MAKE_COLREF(curr_list.color.r, curr_list.color.g, curr_list.color.b);
     if (this_list == 0 || curr_color != last_color) {
 
-      color_index = ColorLookUp(curr_color, color_table, stats->ncolors);
+      color_index = ColorLookUp(curr_color, stats->color_table, stats->ncolors);
       if (shape.centerline) {
-        WriteCreateSolidPen(fdes, MK_PEN(color_index), color_table[color_index]);
+        WriteCreateSolidPen(fdes, MK_PEN(color_index), stats->color_table[color_index]);
         WriteSelectObject(fdes, MK_PEN(color_index));
         if (this_list != 0)
           WriteDeleteObject(fdes, MK_PEN(last_index));
       } else
         WriteSelectObject(fdes, STOCK_NULL_PEN);
 
-      WriteCreateSolidBrush(fdes, MK_BRUSH(color_index), color_table[color_index]);
+      WriteCreateSolidBrush(fdes, MK_BRUSH(color_index), stats->color_table[color_index]);
       WriteSelectObject(fdes, MK_BRUSH(color_index));
       if (this_list != 0)
         WriteDeleteObject(fdes, MK_BRUSH(last_index));
@@ -659,7 +660,7 @@ static void OutputEmf(FILE *fdes, EMFStats *stats, gchar *name, int width, int h
   WriteEndOfMetafile(fdes);
 
   // delete color table
-  g_free(color_table);
+  g_free(stats->color_table);
 }
 
 int output_emf_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ury,
