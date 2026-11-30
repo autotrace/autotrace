@@ -154,8 +154,12 @@ int main(int argc, char *argv[])
   if (input_reader != NULL) {
     bitmap = at_bitmap_read_with_error(input_reader, input_name, input_opts, exception_handler,
                                        NULL, &error);
-    if (bitmap == NULL)
+    if (bitmap == NULL) {
+      at_input_opts_free(input_opts);
+      at_output_opts_free(output_opts);
+      at_fitting_opts_free(fitting_opts);
       exit_on_error(error);
+    }
 
     at_input_opts_free(input_opts);
   } else
@@ -168,8 +172,12 @@ int main(int argc, char *argv[])
 
   splines = at_splines_trace(bitmap, fitting_opts, exception_handler, NULL, progress_reporter,
                              &progress_stat, NULL, NULL, &error);
-  if (splines == NULL)
+  if (splines == NULL) {
+    at_bitmap_free(bitmap);
+    at_output_opts_free(output_opts);
+    at_fitting_opts_free(fitting_opts);
     exit_on_error(error);
+  }
 
   /* Dump loaded bitmap if needed */
   if (dumping_bitmap) {
@@ -191,13 +199,22 @@ int main(int argc, char *argv[])
 
   /* A failed write, such as one to a full disk, used to go unnoticed.  */
   if (!at_splines_write_with_error(output_writer, output_file, output_name, output_opts, splines,
-                                   exception_handler, NULL, &error))
+                                   exception_handler, NULL, &error)) {
+    at_bitmap_free(bitmap);
+    at_splines_free(splines);
+    at_output_opts_free(output_opts);
+    at_fitting_opts_free(fitting_opts);
     exit_on_error(error);
+  }
   at_output_opts_free(output_opts);
 
-  if (output_file != stdout && fclose(output_file) != 0)
+  if (output_file != stdout && fclose(output_file) != 0) {
+    at_bitmap_free(bitmap);
+    at_splines_free(splines);
+    at_fitting_opts_free(fitting_opts);
     exit_on_error(g_error_new(AT_ERROR, AT_ERROR_FAILED, _("Writing %s failed: %s"), output_name,
                               g_strerror(errno)));
+  }
 
   at_splines_free(splines);
   at_bitmap_free(bitmap);
