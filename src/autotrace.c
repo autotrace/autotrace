@@ -31,6 +31,7 @@
 #include "quantize.h"
 #include "thin-image.h"
 #include "despeckle.h"
+#include "smooth.h"
 #include "antialias.h"
 
 #include <errno.h>
@@ -89,6 +90,7 @@ static void preset_photo(at_fitting_opts_type *opts)
 {
   opts->color_count = 32;
   opts->despeckle_level = 2;
+  opts->smoothness = 2.0;
 }
 
 static void preset_scan(at_fitting_opts_type *opts)
@@ -415,6 +417,15 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   if (FATALP) {                                                                                    \
     FREE_SPLINE();                                                                                 \
     goto cleanup_pixels;                                                                           \
+  }
+
+  /* Edge-preserving smoothing first, so that colour reduction sees fewer,
+     cleaner regions in a noisy photograph (issue #441).  */
+  if (opts->smoothness > 0.0) {
+    smooth_bitmap(bitmap, opts->smoothness, &cancel, &exp);
+    FATAL_THEN_RETURN();
+    if (cancel.cancelled)
+      return NULL;
   }
 
   /* Before despeckling, so that what remains of an edge is one colour.  */

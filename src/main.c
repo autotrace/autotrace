@@ -318,6 +318,10 @@ static gfloat parse_real(const gchar *s)
     lineart, logo, photo and scan (see -list-presets).  It applies before\n\
     every other option, wherever it is, so they change it.\n\n\
 -remove-adjacent-corners: remove corners that are adjacent.\n\n\
+-smoothness <real>: edge-preserving smoothing radius for photographs, in\n\
+    pixels; 0 (the default) is off.  Run before colour reduction, it\n\
+    averages out sensor noise while keeping edges, so that -color-count\n\
+    finds fewer, cleaner regions.  The photo preset sets it.\n\n\
 -snap-antialiasing: give anti-aliased edge pixels the nearer of the flat\n\
     colours on either side before tracing, so that each edge becomes one\n\
     outline rather than many thin ones.  Images without a few flat colours,\n\
@@ -369,6 +373,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"preset", 1, 0, 0},
                                   {"remove-adjacent-corners", 0, 0, 0},
                                   {"report-progress", 0, (int *)&report_progress, 1},
+                                  {"smoothness", 1, 0, 0},
                                   {"snap-antialiasing", 0, 0, 0},
                                   {"svg-separate-paths", 0, 0, 0},
                                   {"tangent-surround", 1, 0, 0},
@@ -539,6 +544,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("remove-adjacent-corners"))
       fitting_opts->remove_adjacent_corners = TRUE;
+
+    else if (ARGUMENT_IS("smoothness"))
+      fitting_opts->smoothness = parse_real(optarg);
 
     else if (ARGUMENT_IS("svg-separate-paths"))
       output_opts->svg_separate_paths = TRUE;

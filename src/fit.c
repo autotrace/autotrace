@@ -488,6 +488,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.despeckle_level = 0;
   fitting_opts.despeckle_tightness = 2.0;
   fitting_opts.noise_removal = (gfloat)0.99;
+  fitting_opts.smoothness = (gfloat)0.0;
   fitting_opts.centerline = FALSE;
   fitting_opts.preserve_width = FALSE;
   fitting_opts.width_weight_factor = 6.0;
