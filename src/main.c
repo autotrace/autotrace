@@ -145,8 +145,12 @@ int main(int argc, char *argv[])
   } else {
     output_file = create_output_file(output_name);
     if (output_file == NULL) {
+      int err = errno;
       perror(output_name);
-      exit(errno);
+      at_input_opts_free(input_opts);
+      at_output_opts_free(output_opts);
+      at_fitting_opts_free(fitting_opts);
+      exit(err);
     }
   }
 
@@ -188,8 +192,13 @@ int main(int argc, char *argv[])
 
     dump_file = create_output_file(dumpfile_name);
     if (dump_file == NULL) {
+      int err = errno;
       perror(dumpfile_name);
-      exit(errno);
+      at_bitmap_free(bitmap);
+      at_splines_free(splines);
+      at_output_opts_free(output_opts);
+      at_fitting_opts_free(fitting_opts);
+      exit(err);
     }
     fprintf(dump_file, "%s\n# Created by AutoTrace\n%d %d\n255\n", gray ? "P5" : "P6",
             at_bitmap_get_width(bitmap), at_bitmap_get_height(bitmap));
