@@ -110,8 +110,10 @@ at_bitmap input_pnm_reader(gchar *filename, at_input_opts_type *opts, at_msg_fun
     return (bitmap);
   }
 
-  /* allocate the necessary structures */
-  pnminfo = g_malloc(sizeof(PNMInfo));
+  /* allocate the necessary structures, zeroed: an unknown PNM type (e.g. P7)
+     leaves pnminfo->loader unset, and the check below must see it as NULL
+     rather than reading uninitialised heap and calling it. */
+  pnminfo = g_malloc0(sizeof(PNMInfo));
 
   scan = NULL;
   /* set error handling */
