@@ -76,7 +76,7 @@ extern at_bitmap at_bitmap_init(unsigned char *area, unsigned short width, unsig
 
 /* This is the pixel at [ROW,COL].  */
 #define AT_BITMAP_PIXEL(b, row, col)                                                               \
-  ((AT_BITMAP_BITS(b) + (row) * AT_BITMAP_PLANES(b) * AT_BITMAP_WIDTH(b) +                         \
+  ((AT_BITMAP_BITS(b) + (gsize)(row) * AT_BITMAP_PLANES(b) * AT_BITMAP_WIDTH(b) +                  \
     (col) * AT_BITMAP_PLANES(b)))
 
 /* at_ prefix removed version */
