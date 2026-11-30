@@ -117,6 +117,8 @@ libautotrace_la_SOURCES =\
 		src/antialias.h \
 		src/despeckle.c \
 		src/despeckle.h \
+		src/smooth.c \
+		src/smooth.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \

@@ -36,7 +36,7 @@ same() {
 autotrace -output-format svg $IN > $DIR/default.svg 2>/dev/null
 for p in "lineart|-centerline -snap-antialiasing -despeckle-level 2 -despeckle-tightness 0 -noise-removal 1" \
          "logo|-snap-antialiasing -error-threshold 1 -keep-knees" \
-         "photo|-color-count 32 -despeckle-level 2" \
+         "photo|-color-count 32 -despeckle-level 2 -smoothness 2" \
          "scan|-snap-antialiasing -error-threshold 1 -keep-knees -despeckle-level 4 -despeckle-tightness 0 -noise-removal 1"; do
     name=${p%%|*}
     expanded=${p#*|}
@@ -51,7 +51,7 @@ done
 expanded="-snap-antialiasing -error-threshold 3 -keep-knees"
 same -error-threshold 3 -preset logo
 same -preset logo -error-threshold 3
-expanded="-color-count 32 -despeckle-level 2"
+expanded="-color-count 32 -despeckle-level 2 -smoothness 2"
 same -preset logo -preset photo
 expanded="-snap-antialiasing -error-threshold 1 -keep-knees"
 same -preset LOGO

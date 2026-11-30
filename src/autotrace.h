@@ -177,6 +177,11 @@ struct _at_fitting_opts_type {
 #define at_doc__noise_removal N_("noise-removal <real>: 1.0..0.0; default is 0.99. ")
   gfloat noise_removal;
 
+#define at_doc__smoothness                                                                         \
+  N_("smoothness <real>: edge-preserving smoothing radius for photographs, in "                    \
+     "pixels; 0 (the default) is off.  Applied before colour reduction. ")
+  gfloat smoothness;
+
 #define at_doc__centerline                                                                         \
   N_("centerline: trace a character's centerline, rather than its outline. ")
   gboolean centerline;
