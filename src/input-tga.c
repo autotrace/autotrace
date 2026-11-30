@@ -113,21 +113,27 @@ cleanup:
   return image;
 }
 
-static int std_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
-{
+#define RLE_PACKETSIZE 0x80
 
+/* The state of the RLE decoder for one image: a packet decoded beyond the
+   end of the last read, to be copied out by the next one.  It belongs to
+   the image being read, not to the reader: shared, it kept the size of the
+   first image's pixels and the bytes left from the last image.  A pixel has
+   at most 4 bytes.  */
+typedef struct {
+  unsigned char buf[RLE_PACKETSIZE * 4];
+  int len, pos;
+} rle_state;
+
+static int std_fread(unsigned char *buf, int datasize, int nelems, FILE *fp, rle_state *state)
+{
+  (void)state;
   return fread(buf, datasize, nelems, fp);
 }
 
-#define RLE_PACKETSIZE 0x80
-
 /* Decode a bufferful of file. */
-static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
+static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp, rle_state *state)
 {
-  static unsigned char *statebuf = 0;
-  static int statelen = 0;
-  static int laststate = 0;
-
   int j, k;
   int buflen, count, bytes;
   unsigned char *p;
@@ -137,17 +143,17 @@ static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
 
   j = 0;
   while (j < buflen) {
-    if (laststate < statelen) {
+    if (state->pos < state->len) {
       /* Copy bytes from our previously decoded buffer. */
-      bytes = MIN(buflen - j, statelen - laststate);
-      memcpy(buf + j, statebuf + laststate, bytes);
+      bytes = MIN(buflen - j, state->len - state->pos);
+      memcpy(buf + j, state->buf + state->pos, bytes);
       j += bytes;
-      laststate += bytes;
+      state->pos += bytes;
 
       /* If we used up all of our state bytes, then reset them. */
-      if (laststate >= statelen) {
-        laststate = 0;
-        statelen = 0;
+      if (state->pos >= state->len) {
+        state->pos = 0;
+        state->len = 0;
       }
 
       /* If we filled the buffer, then exit the loop. */
@@ -168,10 +174,9 @@ static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
       /* We can copy directly into the image buffer. */
       p = buf + j;
     } else {
-      /* Allocate the state buffer if we haven't already. */
-      if (!statebuf)
-        statebuf = g_malloc(RLE_PACKETSIZE * datasize);
-      p = statebuf;
+      /* Decode it into the state buffer, which holds a packet of the
+         largest pixels.  */
+      p = state->buf;
     }
 
     if (count & RLE_PACKETSIZE) {
@@ -194,8 +199,8 @@ static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
     }
 
     /* We may need to copy bytes from the state buffer. */
-    if (p == statebuf)
-      statelen = bytes;
+    if (p == state->buf)
+      state->len = bytes;
     else
       j += bytes;
   }
@@ -206,16 +211,15 @@ static int rle_fread(unsigned char *buf, int datasize, int nelems, FILE *fp)
 static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *exp)
 {
   at_bitmap image = at_bitmap_init(0, 0, 0, 1);
-  unsigned char *buffer = NULL;
   unsigned char *alphas = NULL;
 
   unsigned short width, height, bpp, abpp, pbpp, nalphas;
   int j, k;
-  int pelbytes, wbytes, bsize, npels, pels;
-  int rle, badread;
+  int pelbytes;
+  int rle;
+  unsigned cmap_entries = 0; /* entries in CMAP */
   int itype, dtype;
   unsigned char *cmap = NULL;
-  int (*myfread)(unsigned char *, int, int, FILE *);
 
   /* Find out whether the image is horizontally or vertically reversed. */
   char horzrev = (char)(hdr->descriptor & TGA_DESC_HORIZONTAL);
@@ -350,6 +354,7 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
 
     pelbytes = ROUNDUP_DIVIDE(hdr->colorMapSize, 8);
     colors = length + index;
+    cmap_entries = colors;
     cmap = g_malloc(colors * pelbytes);
 
     /* Zero the entries up to the beginning of the map. */
@@ -359,6 +364,7 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
     if (fread(cmap + (index * pelbytes), pelbytes, length, fp) != length) {
       LOG("TGA: error reading colormap (ftell == %ld)\n", ftell(fp));
       at_exception_fatal(exp, "TGA: error reading colormap");
+      g_free(cmap);
       return image;
     }
 
@@ -392,120 +398,101 @@ static at_bitmap ReadImage(FILE *fp, struct tga_header *hdr, at_exception_type *
   } else
     pelbytes = 3;
 
-  image = at_bitmap_init(NULL, width, height, 3);
-
-  /* Calculate TGA bytes per pixel. */
+  /* Calculate TGA bytes per pixel: 1 to 4, as the checks above allow only
+     8-bit channels and an 8-bit alpha.  */
   bpp = ROUNDUP_DIVIDE(pbpp + abpp, 8);
 
-  /* Maybe we need to reverse the data. */
-  if (horzrev || vertrev)
-    buffer = g_malloc(width * height * pelbytes * sizeof(unsigned char));
-  if (rle)
-    myfread = rle_fread;
-  else
-    myfread = std_fread;
+  {
+    /* The file's pixels are read as they are, BPP bytes each, into RAW,
+       and only then turned into the bitmap's 3 bytes.  Reading them
+       straight into the bitmap overflowed it when a pixel had more than 3
+       bytes, as with an alpha channel.  Sizes are counted in gsize, as
+       65535 by 65535 pixels overflow an int, and both buffers are
+       allocated with g_try_malloc0_n(), which fails rather than wrap
+       where gsize has 32 bits.  */
+    gsize npix = (gsize)width * height;
+    gsize rowbytes = (gsize)width * bpp;
+    unsigned char *raw, *area = NULL;
+    unsigned char *dst;
+    unsigned x, y;
+    rle_state state = {{0}, 0, 0};
+    int (*myfread)(unsigned char *, int, int, FILE *, rle_state *) = rle ? rle_fread : std_fread;
+    int badread = 0;
 
-  wbytes = width * pelbytes;
-  badread = 0;
-
-  npels = width * height;
-  bsize = wbytes * height;
-
-  /* Suck in the data one height at a time. */
-  if (badread)
-    pels = 0;
-  else
-    pels = (*myfread)(image.bitmap, bpp, npels, fp);
-
-  if (pels != npels) {
-    if (!badread) {
-      /* Probably premature end of file. */
-      LOG("TGA: error reading (ftell == %ld)\n", ftell(fp));
-      at_exception_warning(exp, "TGA: eroor reading file");
-      badread = 1;
+    if (npix == 0) {
+      g_free(cmap);
+      g_free(alphas);
+      return at_bitmap_init(NULL, width, height, 3);
     }
 
-    /* Fill the rest of this tile with zeros. */
-    memset(image.bitmap + (pels * bpp), 0, ((npels - pels) * bpp));
-  }
-  /* If we have indexed alphas, then set them. */
-  if (nalphas) {
-    /* Start at the end of the buffer, and work backwards. */
-    k = (npels - 1) * bpp;
-    for (j = bsize - pelbytes; j >= 0; j -= pelbytes) {
-      /* Find the alpha for this index. */
-      image.bitmap[j + 1] = alphas[image.bitmap[k]];
-      image.bitmap[j] = image.bitmap[k--];
-    }
-  }
-
-  if (itype == GRAY)
-    for (j = bsize / 3 - 1; j >= 0; j -= 1) {
-      /* Find the alpha for this index. */
-      image.bitmap[3 * j] = image.bitmap[j];
-      image.bitmap[3 * j + 1] = image.bitmap[j];
-      image.bitmap[3 * j + 2] = image.bitmap[j];
+    raw = g_try_malloc0_n(height, rowbytes);
+    if (raw != NULL)
+      area = g_try_malloc0_n(npix, 3);
+    if (area == NULL) {
+      LOG("TGA: image too large (%ux%u pixels)\n", (unsigned)width, (unsigned)height);
+      at_exception_fatal(exp, "TGA: image too large");
+      g_free(raw);
+      g_free(cmap);
+      g_free(alphas);
+      return image;
     }
 
-  if (pelbytes >= 3) {
-    /* Rearrange the colors from BGR to RGB. */
-    for (j = 0; j < bsize; j += pelbytes) {
-      unsigned char tmp = image.bitmap[j];
-      image.bitmap[j] = image.bitmap[j + 2];
-      image.bitmap[j + 2] = tmp;
-    }
-  }
-
-  if (horzrev || vertrev) {
-    unsigned char *tmp;
-    if (vertrev) {
-      /* We need to mirror only vertically. */
-      for (j = 0; j < bsize; j += wbytes)
-        memcpy(buffer + j, image.bitmap + bsize - (j + wbytes), wbytes);
-    } else if (horzrev) {
-      /* We need to mirror only horizontally. */
-      for (j = 0; j < bsize; j += wbytes)
-        for (k = 0; k < wbytes; k += pelbytes)
-          memcpy(buffer + k + j, image.bitmap + (j + wbytes) - (k + pelbytes), pelbytes);
-    } else {
-      /* Completely reverse the pixels in the buffer. */
-      for (j = 0; j < bsize; j += pelbytes)
-        memcpy(buffer + j, image.bitmap + bsize - (j + pelbytes), pelbytes);
-    }
-
-    /* Swap the buffers because we modified them. */
-    tmp = buffer;
-    buffer = image.bitmap;
-    image.bitmap = tmp;
-  }
-
-  if (fgetc(fp) != EOF) {
-    LOG("TGA: too much input data, ignoring extra...\n");
-    at_exception_warning(exp, "TGA: too much input data, ignoring extra datum");
-  }
-
-  g_free(buffer);
-
-  if (hdr->colorMapType == 1) {
-    unsigned char *temp, *temp2, *temp3;
-    unsigned char index;
-    int xpos, ypos;
-
-    temp2 = temp = image.bitmap;
-    image.bitmap = temp3 = g_malloc(width * height * 3 * sizeof(unsigned char));
-
-    for (ypos = 0; ypos < height; ypos++) {
-      for (xpos = 0; xpos < width; xpos++) {
-        index = *temp2++;
-        *temp3++ = cmap[3 * index + 0];
-        *temp3++ = cmap[3 * index + 1];
-        *temp3++ = cmap[3 * index + 2];
+    /* Read a row at a time, so that a count of pixels fits an int.  What a
+       short file leaves out stays 0, from the first pixel it has not got
+       whole on.  */
+    for (y = 0; y < height && !badread; y++) {
+      int got = (*myfread)(raw + y * rowbytes, bpp, width, fp, &state);
+      if (got != width) {
+        /* Probably premature end of file. */
+        at_exception_warning(exp, "TGA: premature end of file");
+        badread = 1;
+        memset(raw + y * rowbytes + (gsize)got * bpp, 0, (gsize)(width - got) * bpp);
       }
     }
-    g_free(temp);
-    g_free(cmap);
+
+    if (fgetc(fp) != EOF) {
+      at_exception_warning(exp, "TGA: too much input data, ignoring extra datum");
+    }
+
+    image = at_bitmap_init(area, width, height, 3);
+    dst = image.bitmap;
+    for (y = 0; y < height; y++) {
+      /* Bitmap rows run from the top.  A file whose rows run from the
+         bottom is mirrored vertically; one whose pixels run from the
+         right, horizontally, unless it is mirrored vertically too.  */
+      unsigned sy = vertrev ? height - 1u - y : y;
+      for (x = 0; x < width; x++) {
+        unsigned sx = (horzrev && !vertrev) ? width - 1u - x : x;
+        const unsigned char *src = raw + sy * rowbytes + (gsize)sx * bpp;
+
+        if (itype == INDEXED) {
+          /* An index beyond the colour map is black.  */
+          if (src[0] < cmap_entries) {
+            *dst++ = cmap[3 * src[0] + 0];
+            *dst++ = cmap[3 * src[0] + 1];
+            *dst++ = cmap[3 * src[0] + 2];
+          } else {
+            *dst++ = 0;
+            *dst++ = 0;
+            *dst++ = 0;
+          }
+        } else if (itype == GRAY) {
+          /* Grey, then its alpha if it has one, which is dropped.  */
+          *dst++ = src[0];
+          *dst++ = src[0];
+          *dst++ = src[0];
+        } else {
+          /* BGR, then its alpha if it has one, which is dropped.  */
+          *dst++ = src[2];
+          *dst++ = src[1];
+          *dst++ = src[0];
+        }
+      }
+    }
+    g_free(raw);
   }
 
+  g_free(cmap);
   g_free(alphas);
 
   return image;
