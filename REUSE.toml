@@ -92,11 +92,17 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2002-2025 AutoTrace contributors"
 SPDX-License-Identifier = "GPL-2.0-or-later"
 
+# Translations added by Weblate carry no SPDX header of their own (they come
+# out with the gettext "SOME DESCRIPTIVE TITLE" boilerplate). precedence =
+# "closest" means this applies only where the .po has no licensing information
+# of its own, matching the GPL-2.0-or-later .pot the messages are extracted
+# from. Hand-written translations that do carry a header (po/de.po, po/ja.po:
+# LGPL-2.1-or-later) keep it untouched.
 [[annotations]]
-path = "po/sv.po"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2025 AutoTrace contributors"
-SPDX-License-Identifier = "LGPL-2.1-or-later"
+path = "po/*.po"
+precedence = "closest"
+SPDX-FileCopyrightText = "2000-2026 AutoTrace contributors"
+SPDX-License-Identifier = "GPL-2.0-or-later"
 
 [[annotations]]
 path = "po/LINGUAS"
