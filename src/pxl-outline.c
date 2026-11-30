@@ -121,7 +121,7 @@ pixel_outline_list_type find_outline_pixels(at_bitmap *bitmap, at_color *bg_colo
   pixel_outline_list_type outline_list;
   unsigned short row, col;
   at_bitmap *marked = at_bitmap_new(AT_BITMAP_WIDTH(bitmap), AT_BITMAP_HEIGHT(bitmap), 1);
-  unsigned int max_progress = AT_BITMAP_HEIGHT(bitmap) * AT_BITMAP_WIDTH(bitmap);
+  gsize max_progress = (gsize)AT_BITMAP_HEIGHT(bitmap) * AT_BITMAP_WIDTH(bitmap);
   /* Only with a background colour, to put holes in place (issue #379). */
   guint *owner =
       bg_color ? g_new0(guint, (gsize)AT_BITMAP_WIDTH(bitmap) * AT_BITMAP_HEIGHT(bitmap)) : NULL;
@@ -136,7 +136,7 @@ pixel_outline_list_type find_outline_pixels(at_bitmap *bitmap, at_color *bg_colo
       at_color color;
 
       if (notify_progress)
-        notify_progress(step_progress(0, row * AT_BITMAP_WIDTH(bitmap) + col, max_progress),
+        notify_progress(step_progress(0, (gsize)row * AT_BITMAP_WIDTH(bitmap) + col, max_progress),
                         progress_data);
 
       /* A valid edge can be TOP for an outside outline.
@@ -293,7 +293,7 @@ pixel_outline_list_type find_centerline_pixels(at_bitmap *bitmap, at_color bg_co
   pixel_outline_list_type outline_list;
   unsigned int row, col;
   at_bitmap *marked = at_bitmap_new(AT_BITMAP_WIDTH(bitmap), AT_BITMAP_HEIGHT(bitmap), 1);
-  unsigned int max_progress = AT_BITMAP_HEIGHT(bitmap) * AT_BITMAP_WIDTH(bitmap);
+  gsize max_progress = (gsize)AT_BITMAP_HEIGHT(bitmap) * AT_BITMAP_WIDTH(bitmap);
 
   outline_list.data = g_array_new(FALSE, FALSE, sizeof(pixel_outline_type));
 
@@ -304,7 +304,7 @@ pixel_outline_list_type find_centerline_pixels(at_bitmap *bitmap, at_color bg_co
       gboolean clockwise = FALSE;
 
       if (notify_progress)
-        notify_progress(step_progress(0, row * AT_BITMAP_WIDTH(bitmap) + col, max_progress),
+        notify_progress(step_progress(0, (gsize)row * AT_BITMAP_WIDTH(bitmap) + col, max_progress),
                         progress_data);
 
       if (at_bitmap_equal_color(bitmap, row, col, &bg_color)) {
