@@ -272,7 +272,7 @@ at_bitmap at_bitmap_init(unsigned char *area, unsigned short width, unsigned sho
   if (area)
     bitmap.bitmap = area;
   else {
-    if (0 == (width * height))
+    if (0 == (gsize)width * height)
       bitmap.bitmap = NULL;
     else
       bitmap.bitmap = g_new0(unsigned char, size);
