@@ -64,7 +64,8 @@ static pixel_outline_type find_one_outline(at_bitmap *, edge_type, unsigned shor
                                            at_bitmap *, gboolean, gboolean, at_exception_type *);
 static pixel_outline_type find_one_centerline(at_bitmap *, direction_type, unsigned short,
                                               unsigned short, at_bitmap *);
-static void append_pixel_outline(pixel_outline_list_type *, pixel_outline_type);
+static void append_pixel_outline(pixel_outline_list_type *, pixel_outline_type,
+                                 at_exception_type *);
 static void record_top_edges(at_bitmap *, const pixel_outline_type *, guint, guint *);
 static guint hole_parent(at_bitmap *, const pixel_outline_list_type *, const GArray *,
                          const guint *, unsigned short, unsigned short, at_color);
@@ -97,6 +98,13 @@ static unsigned num_neighbors(unsigned short, unsigned short, at_bitmap *);
 
 /* No outside outline: see group_holes(). */
 #define NO_PARENT G_MAXUINT
+
+/* GLib before 2.72 counts a GArray's bytes in guint, so an array that grows
+   past 2^31 bytes is reallocated far too small and the next append writes out
+   of bounds.  outline_list holds 24-byte pixel_outline_type entries; stop with
+   a fatal error well before that, as despeckle does for its span stack
+   (51ea2fc).  No ordinary image comes near this many separate outlines. */
+#define OUTLINE_LIST_MAX ((guint)((1u << 30) / sizeof(pixel_outline_type)))
 
 #define CHECK_FATAL()                                                                              \
   if (at_exception_got_fatal(exp))                                                                 \
@@ -150,7 +158,8 @@ pixel_outline_list_type find_outline_pixels(at_bitmap *bitmap, at_color *bg_colo
           record_top_edges(bitmap, &outline, O_LIST_LENGTH(outline_list), owner);
           g_array_append_val(parents, no_parent);
         }
-        append_pixel_outline(&outline_list, outline);
+        append_pixel_outline(&outline_list, outline, exp);
+        CHECK_FATAL(); /* FREE(DONE) outline_list */
 
         DEBUG(" [%u].\n", O_LENGTH(outline));
       } else
@@ -187,7 +196,8 @@ pixel_outline_list_type find_outline_pixels(at_bitmap *bitmap, at_color *bg_colo
               record_top_edges(bitmap, &outline, O_LIST_LENGTH(outline_list), owner);
               g_array_append_val(parents, parent);
             }
-            append_pixel_outline(&outline_list, outline);
+            append_pixel_outline(&outline_list, outline, exp);
+            CHECK_FATAL(); /* FREE(DONE) outline_list */
 
             DEBUG(" [%u].\n", O_LENGTH(outline));
           } else {
@@ -431,7 +441,8 @@ pixel_outline_list_type find_centerline_pixels(at_bitmap *bitmap, at_color bg_co
 
       if (O_LENGTH(outline) > 1) {
         restore_square_corners(&outline);
-        append_pixel_outline(&outline_list, outline);
+        append_pixel_outline(&outline_list, outline, exp);
+        CHECK_FATAL();
       }
       DEBUG("(%s)", (outline.open ? " open" : " closed"));
       DEBUG(" [%u].\n", O_LENGTH(outline));
@@ -446,6 +457,8 @@ pixel_outline_list_type find_centerline_pixels(at_bitmap *bitmap, at_color bg_co
   }
 cleanup:
   at_bitmap_free(marked);
+  if (at_exception_got_fatal(exp))
+    free_pixel_outline_list(&outline_list);
   return outline_list;
 }
 
@@ -503,8 +516,16 @@ static pixel_outline_type find_one_centerline(at_bitmap *bitmap, direction_type 
 
 /* Add an outline to an outline list. */
 
-static void append_pixel_outline(pixel_outline_list_type *outline_list, pixel_outline_type outline)
+static void append_pixel_outline(pixel_outline_list_type *outline_list, pixel_outline_type outline,
+                                 at_exception_type *exp)
 {
+  /* Stop before the list grows large enough to overflow a GArray on GLib
+     before 2.72 (see OUTLINE_LIST_MAX). */
+  if (O_LIST_LENGTH(*outline_list) >= OUTLINE_LIST_MAX) {
+    at_exception_fatal(exp, "the image has too many separate outlines to trace");
+    free_pixel_outline(&outline);
+    return;
+  }
   g_array_append_val(outline_list->data, outline);
 }
 
