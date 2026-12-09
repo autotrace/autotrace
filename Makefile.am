@@ -135,7 +135,7 @@ autotraceinclude_HEADERS=\
 		src/exception.h \
 		src/color.h
 
-libautotrace_la_LDFLAGS = -version-info $(LT_CURRENT):$(LT_REVISION):$(LT_AGE)
+libautotrace_la_LDFLAGS = -version-info $(LT_CURRENT):$(LT_REVISION):$(LT_AGE) -no-undefined
 
 # The libraries libautotrace itself calls, so that they end up as its
 # NEEDED entries (and in libautotrace.la's dependency_libs).  Without them
