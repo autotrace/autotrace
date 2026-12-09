@@ -119,6 +119,8 @@ libautotrace_la_SOURCES =\
 		src/despeckle.h \
 		src/smooth.c \
 		src/smooth.h \
+		src/subpixel.c \
+		src/subpixel.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \

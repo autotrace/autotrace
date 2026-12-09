@@ -33,6 +33,7 @@
 #include "despeckle.h"
 #include "smooth.h"
 #include "antialias.h"
+#include "subpixel.h"
 
 #include <errno.h>
 #include <locale.h>
@@ -381,6 +382,7 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   QuantizeObj *myQuant = NULL; /* curently not used */
   at_exception_type exp = at_exception_new(msg_func, msg_data);
   at_distance_map dist_map, *dist = NULL;
+  gfloat *subpixel_cov = NULL;
   /* Every pass asks the client through CANCEL, which remembers a TRUE:
      after a pass, the check below must not ask the client again, since it
      may say TRUE only once (issue #407).  The passes that take a callback
@@ -408,8 +410,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   }
 
 #define FATAL_THEN_RETURN()                                                                        \
-  if (FATALP)                                                                                      \
-    return NULL;
+  if (FATALP) {                                                                                    \
+    g_free(subpixel_cov);                                                                          \
+    return NULL;                                                                                   \
+  }
 #define FATAL_THEN_CLEANUP_DIST()                                                                  \
   if (FATALP)                                                                                      \
     goto cleanup_dist;
@@ -419,20 +423,31 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     goto cleanup_pixels;                                                                           \
   }
 
+  /* For sub-pixel edge placement (#348/#435), capture the coverage field
+     from the original pixels now, before snap-antialiasing, despeckling and
+     colour reduction erase the anti-aliased blend band it reads.  Region
+     outlines only; a centreline runs through pixel centres.  */
+  if (opts->subpixel_edges && !opts->centerline)
+    subpixel_cov = subpixel_coverage(bitmap);
+
   /* Edge-preserving smoothing first, so that colour reduction sees fewer,
      cleaner regions in a noisy photograph (issue #441).  */
   if (opts->smoothness > 0.0) {
     smooth_bitmap(bitmap, opts->smoothness, &cancel, &exp);
     FATAL_THEN_RETURN();
-    if (cancel.cancelled)
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
       return NULL;
+    }
   }
 
   /* Before despeckling, so that what remains of an edge is one colour.  */
   if (opts->snap_antialiasing) {
     if (!snap_antialiased(bitmap, notify_progress ? snap_progress : NULL, &client, ask_cancel,
-                          &cancel, NULL))
+                          &cancel, NULL)) {
+      g_free(subpixel_cov);
       return NULL;
+    }
     if (notify_progress) {
       notify_progress = rest_progress;
       progress_data = &client;
@@ -443,8 +458,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     despeckle(bitmap, opts->despeckle_level, opts->despeckle_tightness, opts->noise_removal,
               &cancel, &exp);
     FATAL_THEN_RETURN();
-    if (cancel.cancelled)
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
       return NULL;
+    }
   }
 
   image_header.width = at_bitmap_get_width(bitmap);
@@ -455,8 +472,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     if (myQuant)
       quantize_object_free(myQuant); /* curently not used */
     FATAL_THEN_RETURN();
-    if (cancel.cancelled)
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
       return NULL;
+    }
   }
 
   if (opts->centerline) {
@@ -494,8 +513,9 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   CANCEL_THEN_CLEANUP_DIST();
 
   splines = g_new(at_splines_type, 1);
-  *splines = fitted_splines(pixels, opts, dist, image_header.width, image_header.height, &exp,
-                            notify_progress, progress_data, ask_cancel, &cancel);
+  *splines =
+      fitted_splines(pixels, opts, dist, image_header.width, image_header.height, subpixel_cov,
+                     &exp, notify_progress, progress_data, ask_cancel, &cancel);
   FATAL_THEN_CLEANUP_PIXELS();
   CANCEL_THEN_CLEANUP_PIXELS();
 
@@ -507,6 +527,7 @@ cleanup_pixels:
 cleanup_dist:
   if (dist)
     free_distance_map(dist);
+  g_free(subpixel_cov);
   return splines;
 #undef CANCELP
 #undef FATALP
