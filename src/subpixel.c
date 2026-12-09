@@ -5,24 +5,27 @@
  */
 
 /* subpixel.c: place outline edges at sub-pixel positions (issues #348,
-   #435).
+   #435), and put back corners that anti-aliasing has rounded (issue #438).
 
    Anti-aliased artwork records, in the band of blended pixels along every
    edge, where the edge truly lies between whole pixels.  The pixel outline
    that tracing builds runs along whole-pixel boundaries (the 50 % coverage
-   threshold), so a smooth edge becomes a staircase.  This moves each
-   non-corner outline vertex onto the 0.5 iso-contour of the coverage field,
-   so the fitted curve follows the artwork instead of the staircase.
+   threshold), so a smooth edge becomes a staircase.  subpixel_displace() moves
+   each non-corner outline vertex onto the 0.5 iso-contour of the coverage
+   field, so the fitted curve follows the artwork instead of the staircase.
 
-   The vertex moves along the outline normal -- perpendicular to the chord
-   between its neighbours -- to the nearest point where coverage crosses 0.5.
-   The normal is a smooth direction (radial on a circle), so neighbouring
-   vertices move consistently.  The coverage gradient is not used as the
-   direction: it flips from one step of the staircase to the next and would
-   amplify the staircase rather than smooth it.  Searching both ways along the
-   normal makes the placement independent of which side is darker, so it works
-   for light-on-dark as well as dark-on-light.  Corners are left on the pixel
-   grid by the caller, which keeps sharp features sharp.  */
+   The vertex moves to the nearest 0.5 crossing along the coverage gradient,
+   which points straight across the blend band -- perpendicular to the edge,
+   radial on a circle -- and varies smoothly from vertex to vertex, so it does
+   not depend on which way the pixel staircase happens to step there.
+   Searching both ways along it makes the placement independent of which side
+   is darker, so it works for light-on-dark as well as dark-on-light.
+
+   subpixel_restore_corner() then rebuilds a sharp corner the blend band
+   rounded: it fits a line to the displaced edge on either side of a bend,
+   skipping the rounded tip, and takes their intersection as the corner.  The
+   caller keeps a corner that is not restored on the pixel grid, so sharp
+   features it cannot place exactly still stay roughly in place.  */
 
 #include "subpixel.h"
 #include <glib.h>
@@ -164,4 +167,129 @@ at_real_coord subpixel_displace(const gfloat *cov, unsigned width, unsigned heig
   result.x = (gfloat)(bx + best_t * nx);
   result.y = (gfloat)((double)height - (by + best_t * ny));
   return result;
+}
+
+/* --- Corner restoration (#438) --------------------------------------- */
+
+/* How far a bend's rounded tip reaches on each side, in outline points: the
+   points this close to the bend are skipped in the line fit and dropped from
+   the output.  (VectorCraft's l1, at a ~1 px outline step.)  */
+#define ROUND_SPAN 1
+/* How far out the straight edge is sampled for the line fit, in points, and
+   the fewest that still make a line.  */
+#define FIT_SPAN 4
+#define MIN_FIT 2
+/* The most any fitted edge sample may sit off its line, in pixels.  */
+#define LINE_RESIDUAL 0.15
+/* The sharpest and gentlest bends accepted, in degrees between the edges.  */
+#define MIN_TURN 30.0
+#define MAX_TURN 160.0
+/* How far the restored corner may land from the bend, in pixels.  */
+#define CORNER_DIST 1.3
+
+/* Total-least-squares fit of a line to the N points PTS: the centroid
+   (*CX, *CY), a unit direction (*DX, *DY), and in *RESID the largest
+   perpendicular distance of any point from the line.  FALSE if there are too
+   few points or they coincide.  */
+static gboolean line_fit(const at_real_coord *pts, unsigned n, double *cx, double *cy, double *dx,
+                         double *dy, double *resid)
+{
+  double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, lambda, ex, ey, len, r = 0;
+  unsigned k;
+
+  if (n < 2)
+    return FALSE;
+  for (k = 0; k < n; k++) {
+    sx += pts[k].x;
+    sy += pts[k].y;
+  }
+  *cx = sx / n;
+  *cy = sy / n;
+  for (k = 0; k < n; k++) {
+    double px = pts[k].x - *cx, py = pts[k].y - *cy;
+    sxx += px * px;
+    syy += py * py;
+    sxy += px * py;
+  }
+  /* Direction = eigenvector of the larger eigenvalue of the covariance.  */
+  lambda = 0.5 * (sxx + syy) + hypot(0.5 * (sxx - syy), sxy);
+  ex = sxy;
+  ey = lambda - sxx;
+  len = hypot(ex, ey);
+  if (len < 1e-9) { /* near-circular scatter: no clear direction */
+    ex = sxx >= syy ? 1.0 : 0.0;
+    ey = sxx >= syy ? 0.0 : 1.0;
+    len = 1.0;
+  }
+  *dx = ex / len;
+  *dy = ey / len;
+  for (k = 0; k < n; k++) { /* perpendicular residual */
+    double px = pts[k].x - *cx, py = pts[k].y - *cy;
+    double perp = fabs(px * (*dy) - py * (*dx));
+    if (perp > r)
+      r = perp;
+  }
+  *resid = r;
+  return TRUE;
+}
+
+/* The points of the straight edge to fit, on one side of the bend at I:
+   offsets ROUND_SPAN+1 outwards, SPAN of them, DIR = +1 forwards or -1 back,
+   written into BUF.  */
+static unsigned edge_samples(const at_real_coord *pts, unsigned n, unsigned i, int dir,
+                             unsigned span, at_real_coord *buf)
+{
+  unsigned k;
+  for (k = 0; k < span; k++) {
+    unsigned off = ROUND_SPAN + 1 + k;
+    buf[k] = pts[(i + (dir > 0 ? off : n - off % n)) % n];
+  }
+  return span;
+}
+
+gboolean subpixel_restore_corner(const at_real_coord *pts, unsigned n, unsigned i,
+                                 unsigned left_room, unsigned right_room, at_real_coord *tip,
+                                 unsigned *skip)
+{
+  at_real_coord left[FIT_SPAN], right[FIT_SPAN];
+  double lcx, lcy, ldx, ldy, lr, rcx, rcy, rdx, rdy, rr;
+  double dot, turn, cross, s, x, y;
+  unsigned lspan, rspan;
+
+  /* Fit as far out as FIT_SPAN, but never past the neighbouring corner.  */
+  lspan = MIN(FIT_SPAN, left_room > ROUND_SPAN + 1 ? left_room - ROUND_SPAN - 1 : 0);
+  rspan = MIN(FIT_SPAN, right_room > ROUND_SPAN + 1 ? right_room - ROUND_SPAN - 1 : 0);
+  if (lspan < MIN_FIT || rspan < MIN_FIT)
+    return FALSE; /* an edge too short to measure */
+
+  edge_samples(pts, n, i, -1, lspan, left);
+  edge_samples(pts, n, i, +1, rspan, right);
+  if (!line_fit(left, lspan, &lcx, &lcy, &ldx, &ldy, &lr) ||
+      !line_fit(right, rspan, &rcx, &rcy, &rdx, &rdy, &rr))
+    return FALSE;
+  if (lr > LINE_RESIDUAL || rr > LINE_RESIDUAL)
+    return FALSE; /* an edge is not straight -- a genuine curve, left alone */
+
+  dot = CLAMP(ldx * rdx + ldy * rdy, -1.0, 1.0);
+  turn = acos(dot) * 180.0 / G_PI;
+  if (turn < MIN_TURN || turn > MAX_TURN)
+    return FALSE; /* too gentle to be a corner, or nearly straight through */
+
+  /* Intersect the two edge lines: left point + left dir * s.  */
+  cross = ldx * rdy - ldy * rdx;
+  if (fabs(cross) < 1e-6)
+    return FALSE; /* parallel */
+  s = ((rcx - lcx) * rdy - (rcy - lcy) * rdx) / cross;
+  x = lcx + ldx * s;
+  y = lcy + ldy * s;
+  if (!isfinite(x) || !isfinite(y))
+    return FALSE;
+  if (hypot(x - pts[i].x, y - pts[i].y) > CORNER_DIST)
+    return FALSE; /* intersection too far from the bend to be its corner */
+
+  tip->x = (gfloat)x;
+  tip->y = (gfloat)y;
+  tip->z = 0.0;
+  *skip = ROUND_SPAN;
+  return TRUE;
 }

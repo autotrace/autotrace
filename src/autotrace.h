@@ -207,9 +207,16 @@ struct _at_fitting_opts_type {
 
 #define at_doc__subpixel_edges                                                                     \
   N_("subpixel-edges: place each outline edge at the sub-pixel position read "                     \
-     "from the anti-aliased pixels across it, rather than at a whole-pixel "                        \
+     "from the anti-aliased pixels across it, rather than at a whole-pixel "                       \
      "boundary; default doesn't.  Best combined with snap-antialiasing.")
   gboolean subpixel_edges;
+
+#define at_doc__restore_corners                                                                    \
+  N_("restore-corners: put back a sharp corner that anti-aliasing or blur has "                    \
+     "rounded, by fitting a line to the edge on either side of the bend and "                      \
+     "moving the corner to their intersection; a smooth curve is left alone.  "                    \
+     "default doesn't.  Best combined with subpixel-edges.")
+  gboolean restore_corners;
 };
 
 struct _at_input_opts_type {
