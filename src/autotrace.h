@@ -204,6 +204,12 @@ struct _at_fitting_opts_type {
   N_("keep-knees: don't remove the one-pixel steps (knees) of each outline "                       \
      "before fitting; default removes them.")
   gboolean keep_knees;
+
+#define at_doc__subpixel_edges                                                                     \
+  N_("subpixel-edges: place each outline edge at the sub-pixel position read "                     \
+     "from the anti-aliased pixels across it, rather than at a whole-pixel "                        \
+     "boundary; default doesn't.  Best combined with snap-antialiasing.")
+  gboolean subpixel_edges;
 };
 
 struct _at_input_opts_type {

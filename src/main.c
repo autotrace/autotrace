@@ -326,6 +326,10 @@ static gfloat parse_real(const gchar *s)
     colours on either side before tracing, so that each edge becomes one\n\
     outline rather than many thin ones.  Images without a few flat colours,\n\
     such as most photographs, are traced unchanged.\n\n\
+-subpixel-edges: place each outline edge at the sub-pixel position read from\n\
+    the anti-aliased pixels across it, rather than at a whole-pixel boundary,\n\
+    so that curves and diagonals follow the artwork more closely.  Best\n\
+    combined with -snap-antialiasing.  Default doesn't.\n\n\
 -svg-separate-paths: in SVG output, write each stroke of a -centerline\n\
     trace as its own path element.  By default the strokes of one colour\n\
     make up a single path, one subpath per stroke.\n\n\
@@ -375,6 +379,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"report-progress", 0, (int *)&report_progress, 1},
                                   {"smoothness", 1, 0, 0},
                                   {"snap-antialiasing", 0, 0, 0},
+                                  {"subpixel-edges", 0, 0, 0},
                                   {"svg-separate-paths", 0, 0, 0},
                                   {"tangent-surround", 1, 0, 0},
                                   {"version", 0, (int *)&printed_version, 1},
@@ -541,6 +546,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("snap-antialiasing"))
       fitting_opts->snap_antialiasing = TRUE;
+
+    else if (ARGUMENT_IS("subpixel-edges"))
+      fitting_opts->subpixel_edges = TRUE;
 
     else if (ARGUMENT_IS("remove-adjacent-corners"))
       fitting_opts->remove_adjacent_corners = TRUE;

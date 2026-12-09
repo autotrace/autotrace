@@ -19,6 +19,7 @@
 #include "progress.h"
 #include "pxl-outline.h"
 #include "epsilon-equal.h"
+#include "subpixel.h"
 #include <glib.h>
 #include <math.h>
 #ifndef FLT_MAX
@@ -462,7 +463,7 @@ static void for_each_outline(unsigned n_outlines, outline_task_func func, gpoint
 
 static curve_list_array_type split_at_corners(pixel_outline_list_type, fitting_opts_type *,
                                               shared_border_type *, unsigned, unsigned,
-                                              at_exception_type *exception);
+                                              const gfloat *, at_exception_type *exception);
 static void fit_outline(unsigned, at_exception_type *, gpointer);
 static spline_list_type assemble_outline(curve_list_type, shared_border_type *, unsigned,
                                          spline_list_array_type *, spline_list_type **,
@@ -494,6 +495,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.width_weight_factor = 6.0;
   fitting_opts.snap_antialiasing = FALSE;
   fitting_opts.keep_knees = FALSE;
+  fitting_opts.subpixel_edges = FALSE;
 
   return (fitting_opts);
 }
@@ -540,7 +542,7 @@ static gboolean progress_then_cancelled(unsigned this_list, unsigned n_lists,
 spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list,
                                       fitting_opts_type *fitting_opts, at_distance_map *dist,
                                       unsigned short width, unsigned short height,
-                                      at_exception_type *exception,
+                                      const gfloat *subpixel_cov, at_exception_type *exception,
                                       at_progress_func notify_progress, gpointer progress_data,
                                       at_testcancel_func test_cancel, gpointer testcancel_data)
 {
@@ -553,8 +555,8 @@ spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list
   /* Centerlines are open and never share a border.  */
   shared_border_type *borders =
       fitting_opts->centerline ? NULL : find_shared_borders(pixel_outline_list);
-  curve_list_array_type curve_array =
-      split_at_corners(pixel_outline_list, fitting_opts, borders, width, height, exception);
+  curve_list_array_type curve_array = split_at_corners(pixel_outline_list, fitting_opts, borders,
+                                                       width, height, subpixel_cov, exception);
 
   char_splines.centerline = fitting_opts->centerline;
   char_splines.preserve_width = fitting_opts->preserve_width;
@@ -714,9 +716,12 @@ static void fit_outline(unsigned this_outline, at_exception_type *exception, gpo
   /* Remove the extraneous ``knee'' points before filtering.  Since the
      corners have already been found, we don't need to worry about
      removing a point that should be a corner.  -keep-knees skips this
-     (issue #346).  */
+     (issue #346).  Sub-pixel edge placement also skips it: knee removal
+     snaps points back to whole pixels (real_to_int_coord), which would
+     undo the sub-pixel positions, and once displaced onto the smooth edge
+     the staircase knees are genuine curve samples, not steps to drop.  */
 
-  if (!fitting_opts->keep_knees) {
+  if (!fitting_opts->keep_knees && !fitting_opts->subpixel_edges) {
     DEBUG("\nRemoving knees:\n");
     for (this_curve = 0; this_curve < curve_list_length; this_curve++) {
       DEBUG("#%u:", this_curve);
@@ -1123,7 +1128,8 @@ typedef struct {
   index_list_type *corners;
   gboolean **is_corner; /* NULL if no border is shared */
   curve_list_type *curve_lists;
-  unsigned width, height; /* of the image */
+  unsigned width, height;     /* of the image */
+  const gfloat *subpixel_cov; /* coverage field for sub-pixel edges, or NULL */
 } split_job_type;
 
 /* Add to CORNER_LIST, in order, each point of the region outline PIXEL_O
@@ -1173,6 +1179,104 @@ static void find_own_corners(unsigned o, at_exception_type *exception, gpointer 
   }
 }
 
+/* How far, in outline points, the sub-pixel displacement is tapered back to
+   zero on the approach to a corner.  Anti-aliasing rounds a sharp corner, so
+   its edge iso-contour is rounded; pulling the points beside the corner onto
+   it would round the corner the fit would otherwise keep (issue #438).  The
+   corner point itself never moves.  */
+#define CORNER_TAPER 3.0
+/* Laplacian smoothing of the displaced polyline: strength per pass and number
+   of passes.  It straightens the residual single-pixel wobble of a displaced
+   straight edge, which the fitter would otherwise bow into a curve, while
+   barely touching a genuine curve.  Corners stay fixed, so runs between them
+   straighten without the corners drifting.  */
+#define SMOOTH_LAMBDA 0.5
+#define SMOOTH_PASSES 2
+
+/* Build the displaced, smoothed positions of every point of PIXEL_O for
+   sub-pixel edge placement (#348/#435), or NULL when it is off.  Corners
+   (from CORNERS) stay on the pixel grid; every other point moves onto the 0.5
+   coverage iso-contour, tapered to zero within CORNER_TAPER points of a
+   corner, and the whole polyline is then lightly smoothed between corners.
+   Returns a g_new array of O_LENGTH(pixel_o) points; free it with g_free.  */
+static at_real_coord *displace_outline(pixel_outline_type pixel_o, index_list_type corners,
+                                       const split_job_type *job)
+{
+  unsigned len = O_LENGTH(pixel_o), i, p, pass;
+  gboolean closed = !pixel_o.open;
+  gboolean *is_corner;
+  at_real_coord *disp, *tmp;
+
+  if (job->subpixel_cov == NULL)
+    return NULL;
+
+  is_corner = g_new0(gboolean, len);
+  for (i = 0; i < INDEX_LIST_LENGTH(corners); i++)
+    is_corner[GET_INDEX(corners, i)] = TRUE;
+
+  disp = g_new(at_real_coord, len);
+  for (p = 0; p < len; p++) {
+    at_coord c = O_COORDINATE(pixel_o, p);
+    disp[p].z = 0.0;
+    if (is_corner[p]) {
+      disp[p].x = c.x;
+      disp[p].y = c.y;
+    } else {
+      /* Nearest corner within the taper window, else "far" (full move).  */
+      unsigned k, d = (unsigned)CORNER_TAPER + 1;
+      double taper;
+      at_real_coord m;
+      for (k = 1; k <= (unsigned)CORNER_TAPER; k++) {
+        unsigned a = closed ? (p + len - k) % len : (p >= k ? p - k : len);
+        unsigned b = closed ? (p + k) % len : p + k;
+        if ((a < len && is_corner[a]) || (b < len && is_corner[b])) {
+          d = k;
+          break;
+        }
+      }
+      taper = CLAMP((double)d / CORNER_TAPER, 0.0, 1.0);
+      m = subpixel_displace(job->subpixel_cov, job->width, job->height, c);
+      disp[p].x = (gfloat)(c.x + taper * (m.x - c.x));
+      disp[p].y = (gfloat)(c.y + taper * (m.y - c.y));
+    }
+  }
+
+  tmp = g_new(at_real_coord, len);
+  for (pass = 0; pass < SMOOTH_PASSES; pass++) {
+    for (p = 0; p < len; p++) {
+      unsigned a, b;
+      tmp[p] = disp[p];
+      if (is_corner[p] || (!closed && (p == 0 || p == len - 1)))
+        continue; /* fixed anchor */
+      a = closed ? (p + len - 1) % len : p - 1;
+      b = closed ? (p + 1) % len : p + 1;
+      tmp[p].x =
+          (gfloat)((1 - SMOOTH_LAMBDA) * disp[p].x + SMOOTH_LAMBDA * 0.5 * (disp[a].x + disp[b].x));
+      tmp[p].y =
+          (gfloat)((1 - SMOOTH_LAMBDA) * disp[p].y + SMOOTH_LAMBDA * 0.5 * (disp[a].y + disp[b].y));
+    }
+    {
+      at_real_coord *swap = disp;
+      disp = tmp;
+      tmp = swap;
+    }
+  }
+  g_free(tmp);
+  g_free(is_corner);
+  return disp;
+}
+
+/* Append point P of PIXEL_O to CURVE: its displaced position from DISP when
+   sub-pixel edges are on, otherwise the whole-pixel coordinate.  */
+static void append_outline_point(curve_type curve, pixel_outline_type pixel_o, unsigned p,
+                                 const at_real_coord *disp)
+{
+  if (disp != NULL)
+    append_point(curve, disp[p]);
+  else
+    append_pixel(curve, O_COORDINATE(pixel_o, p));
+}
+
 /* Settle the corners of outline O with its neighbours, and split it into
    curves at them.  Uses the IS_CORNER of other outlines, so it runs only
    after find_own_corners() is done for all of them.  */
@@ -1187,12 +1291,17 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
   curve_list_type curve_list = new_curve_list();
   pixel_outline_type pixel_o = O_LIST_OUTLINE(pixel_list, o);
   gboolean shared;
+  at_real_coord *disp;
 
   (void)exception;
   if (borders != NULL)
     share_corners(pixel_list, borders, o, job->is_corner, job->corners);
   corner_list = job->corners[o];
   shared = borders != NULL && borders[o].shared;
+
+  /* Sub-pixel edge positions for the whole outline, computed once with the
+     corners known, or NULL when the option is off.  */
+  disp = displace_outline(pixel_o, corner_list, job);
 
   CURVE_LIST_CLOCKWISE(curve_list) = O_CLOCKWISE(pixel_o);
   curve_list.open = pixel_o.open;
@@ -1206,7 +1315,7 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
   if (INDEX_LIST_LENGTH(corner_list) == 0) {
     /* No corners.  Use all of the pixel outline as the curve.  */
     for (p = 0; p < O_LENGTH(pixel_o); p++)
-      append_pixel(curve, O_COORDINATE(pixel_o, p));
+      append_outline_point(curve, pixel_o, p, disp);
 
     if (curve_list.open == TRUE)
       CURVE_CYCLIC(curve) = FALSE;
@@ -1220,7 +1329,7 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
       unsigned next_corner = GET_INDEX(corner_list, this_corner + 1);
 
       for (p = corner; p <= next_corner; p++)
-        append_pixel(curve, O_COORDINATE(pixel_o, p));
+        append_outline_point(curve, pixel_o, p, disp);
 
       append_curve(&curve_list, curve);
       if (shared)
@@ -1234,11 +1343,11 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
        (inclusive) between the last corner and the end of the list,
        and the beginning of the list and the first corner.  */
     for (p = GET_LAST_INDEX(corner_list); p < O_LENGTH(pixel_o); p++)
-      append_pixel(curve, O_COORDINATE(pixel_o, p));
+      append_outline_point(curve, pixel_o, p, disp);
 
     if (!pixel_o.open) {
       for (p = 0; p <= GET_INDEX(corner_list, 0); p++)
-        append_pixel(curve, O_COORDINATE(pixel_o, p));
+        append_outline_point(curve, pixel_o, p, disp);
       if (shared)
         add_curve_border(pixel_list, borders, o, GET_LAST_INDEX(corner_list),
                          GET_INDEX(corner_list, 0));
@@ -1251,6 +1360,7 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
   }
 
   free_index_list(&job->corners[o]);
+  g_free(disp);
 
   /* Add `curve' to the end of the list, updating the pointers in
      the chain.  */
@@ -1264,7 +1374,8 @@ static void split_outline(unsigned o, at_exception_type *exception, gpointer dat
 static curve_list_array_type split_at_corners(pixel_outline_list_type pixel_list,
                                               fitting_opts_type *fitting_opts,
                                               shared_border_type *borders, unsigned width,
-                                              unsigned height, at_exception_type *exception)
+                                              unsigned height, const gfloat *subpixel_cov,
+                                              at_exception_type *exception)
 {
   unsigned o, n_outlines = O_LIST_LENGTH(pixel_list);
   curve_list_array_type curve_array = new_curve_list_array();
@@ -1278,6 +1389,7 @@ static curve_list_array_type split_at_corners(pixel_outline_list_type pixel_list
   job.curve_lists = g_new(curve_list_type, n_outlines);
   job.width = width;
   job.height = height;
+  job.subpixel_cov = subpixel_cov;
 
   DEBUG("\nFinding corners:\n");
   for_each_outline(n_outlines, find_own_corners, &job, exception);
