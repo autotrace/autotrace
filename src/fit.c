@@ -496,6 +496,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.snap_antialiasing = FALSE;
   fitting_opts.keep_knees = FALSE;
   fitting_opts.subpixel_edges = FALSE;
+  fitting_opts.restore_corners = FALSE;
 
   return (fitting_opts);
 }
@@ -1193,61 +1194,112 @@ static void find_own_corners(unsigned o, at_exception_type *exception, gpointer 
 #define SMOOTH_LAMBDA 0.5
 #define SMOOTH_PASSES 2
 
-/* Build the displaced, smoothed positions of every point of PIXEL_O for
-   sub-pixel edge placement (#348/#435), or NULL when it is off.  Corners
-   (from CORNERS) stay on the pixel grid; every other point moves onto the 0.5
-   coverage iso-contour, tapered to zero within CORNER_TAPER points of a
-   corner, and the whole polyline is then lightly smoothed between corners.
-   Returns a g_new array of O_LENGTH(pixel_o) points; free it with g_free.  */
+/* A point marked (its z set to this) to be dropped from the output: the
+   rounded tip of a bend that restore_corners has replaced with a corner.  */
+#define DISP_SKIP (-1.0)
+
+/* Build the refined positions of every point of PIXEL_O for sub-pixel edge
+   placement (#348/#435) and corner restoration (#438), or NULL when both are
+   off.  With sub-pixel edges on, every non-corner point moves onto the 0.5
+   coverage iso-contour; corners (from CORNERS) stay on the pixel grid.  With
+   corner restoration on, each corner whose two edges fit straight lines is
+   moved to their intersection, and the rounded points beside it are marked
+   DISP_SKIP to be dropped.  The polyline is then lightly smoothed between the
+   fixed points.  Returns a g_new array of O_LENGTH(pixel_o) points; free it
+   with g_free.  */
 static at_real_coord *displace_outline(pixel_outline_type pixel_o, index_list_type corners,
                                        const split_job_type *job)
 {
+  gboolean do_edges = job->subpixel_cov != NULL;
+  gboolean do_corners = job->fitting_opts->restore_corners;
   unsigned len = O_LENGTH(pixel_o), i, p, pass;
   gboolean closed = !pixel_o.open;
-  gboolean *is_corner;
+  gboolean *is_corner, *fixed;
   at_real_coord *disp, *tmp;
 
-  if (job->subpixel_cov == NULL)
+  if (!do_edges && !do_corners)
     return NULL;
 
   is_corner = g_new0(gboolean, len);
   for (i = 0; i < INDEX_LIST_LENGTH(corners); i++)
     is_corner[GET_INDEX(corners, i)] = TRUE;
 
+  /* Place every point: corners on the grid, other points on the iso-contour.
+     With corner restoration on, the displacement is not tapered near a corner
+     -- the edge runs straight up to it and the rounded tip is dropped, rather
+     than eased back onto the grid.  */
   disp = g_new(at_real_coord, len);
   for (p = 0; p < len; p++) {
     at_coord c = O_COORDINATE(pixel_o, p);
     disp[p].z = 0.0;
-    if (is_corner[p]) {
+    if (is_corner[p] || !do_edges) {
       disp[p].x = c.x;
       disp[p].y = c.y;
     } else {
-      /* Nearest corner within the taper window, else "far" (full move).  */
-      unsigned k, d = (unsigned)CORNER_TAPER + 1;
-      double taper;
+      double taper = 1.0;
       at_real_coord m;
-      for (k = 1; k <= (unsigned)CORNER_TAPER; k++) {
-        unsigned a = closed ? (p + len - k) % len : (p >= k ? p - k : len);
-        unsigned b = closed ? (p + k) % len : p + k;
-        if ((a < len && is_corner[a]) || (b < len && is_corner[b])) {
-          d = k;
-          break;
+      if (!do_corners) {
+        unsigned k, d = (unsigned)CORNER_TAPER + 1;
+        for (k = 1; k <= (unsigned)CORNER_TAPER; k++) {
+          unsigned a = closed ? (p + len - k) % len : (p >= k ? p - k : len);
+          unsigned b = closed ? (p + k) % len : p + k;
+          if ((a < len && is_corner[a]) || (b < len && is_corner[b])) {
+            d = k;
+            break;
+          }
         }
+        taper = CLAMP((double)d / CORNER_TAPER, 0.0, 1.0);
       }
-      taper = CLAMP((double)d / CORNER_TAPER, 0.0, 1.0);
       m = subpixel_displace(job->subpixel_cov, job->width, job->height, c);
       disp[p].x = (gfloat)(c.x + taper * (m.x - c.x));
       disp[p].y = (gfloat)(c.y + taper * (m.y - c.y));
     }
   }
 
+  /* Restore each corner that the edges on both sides reach straight, and drop
+     the rounded points beside it.  Needs the whole closed outline.  */
+  if (do_corners && closed) {
+    unsigned nc = INDEX_LIST_LENGTH(corners);
+    for (i = 0; i < nc; i++) {
+      unsigned ci = GET_INDEX(corners, i);
+      unsigned prev = GET_INDEX(corners, (i + nc - 1) % nc);
+      unsigned next = GET_INDEX(corners, (i + 1) % nc);
+      unsigned left_room = nc > 1 ? (ci + len - prev) % len : len;
+      unsigned right_room = nc > 1 ? (next + len - ci) % len : len;
+      at_real_coord tip;
+      unsigned skip, k;
+      if (!subpixel_restore_corner(disp, len, ci, left_room, right_room, &tip, &skip))
+        continue;
+      disp[ci] = tip;
+      /* Drop the rounded points beside the corner.  Put them at the tip so
+         that smoothing pulls the kept edge in towards the sharp corner, not
+         back out towards the rounded bulge they sat on.  */
+      for (k = 1; k <= skip; k++) {
+        unsigned a = (ci + len - k) % len, b = (ci + k) % len;
+        if (!is_corner[a]) {
+          disp[a] = tip;
+          disp[a].z = DISP_SKIP;
+        }
+        if (!is_corner[b]) {
+          disp[b] = tip;
+          disp[b].z = DISP_SKIP;
+        }
+      }
+    }
+  }
+
+  /* Smooth the displaced edges, holding corners and dropped points still.  */
+  fixed = g_new(gboolean, len);
+  for (p = 0; p < len; p++)
+    fixed[p] = is_corner[p] || disp[p].z == DISP_SKIP || (!closed && (p == 0 || p == len - 1));
+
   tmp = g_new(at_real_coord, len);
   for (pass = 0; pass < SMOOTH_PASSES; pass++) {
     for (p = 0; p < len; p++) {
       unsigned a, b;
       tmp[p] = disp[p];
-      if (is_corner[p] || (!closed && (p == 0 || p == len - 1)))
-        continue; /* fixed anchor */
+      if (fixed[p])
+        continue;
       a = closed ? (p + len - 1) % len : p - 1;
       b = closed ? (p + 1) % len : p + 1;
       tmp[p].x =
@@ -1262,19 +1314,22 @@ static at_real_coord *displace_outline(pixel_outline_type pixel_o, index_list_ty
     }
   }
   g_free(tmp);
+  g_free(fixed);
   g_free(is_corner);
   return disp;
 }
 
-/* Append point P of PIXEL_O to CURVE: its displaced position from DISP when
-   sub-pixel edges are on, otherwise the whole-pixel coordinate.  */
+/* Append point P of PIXEL_O to CURVE: its refined position from DISP when
+   sub-pixel refinement is on, otherwise the whole-pixel coordinate.  A point
+   DISP marks DISP_SKIP (a rounded tip a restored corner replaced) is left
+   out.  */
 static void append_outline_point(curve_type curve, pixel_outline_type pixel_o, unsigned p,
                                  const at_real_coord *disp)
 {
-  if (disp != NULL)
-    append_point(curve, disp[p]);
-  else
+  if (disp == NULL)
     append_pixel(curve, O_COORDINATE(pixel_o, p));
+  else if (disp[p].z != DISP_SKIP)
+    append_point(curve, disp[p]);
 }
 
 /* Settle the corners of outline O with its neighbours, and split it into
