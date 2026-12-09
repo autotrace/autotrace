@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.31.13\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-11-30 19:23+0100\n"
+"POT-Creation-Date: 2026-12-09 15:48+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -186,6 +186,21 @@ msgstr ""
 msgid ""
 "keep-knees: don't remove the one-pixel steps (knees) of each outline before "
 "fitting; default removes them."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"subpixel-edges: place each outline edge at the sub-pixel position read from "
+"the anti-aliased pixels across it, rather than at a whole-pixel boundary; "
+"default doesn't.  Best combined with snap-antialiasing."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"restore-corners: put back a sharp corner that anti-aliasing or blur has "
+"rounded, by fitting a line to the edge on either side of the bend and moving "
+"the corner to their intersection; a smooth curve is left alone.  default "
+"doesn't.  Best combined with subpixel-edges."
 msgstr ""
 
 #: src/color.c
