@@ -60,5 +60,39 @@ if ! cmp -s $DIR/plain.svg $DIR/out.svg; then
     fail "two-shapes.png traced differently with -gradients"
 fi
 
-rm -f $DIR/out.svg $DIR/plain.svg
+# The PDF and EPS writers express the gradient too (#440): an axial shading
+# painted (PDF `sh', EPS `shfill') inside the one outline, rather than a flat
+# fill.  Check the gradient image produces the shading, and that a
+# non-gradient image's output is byte-for-byte unchanged by the option.
+trace_fmt() {
+    fmt=$1
+    shift
+    autotrace "$@" -output-format $fmt -output-file $DIR/out.$fmt
+}
+
+trace_fmt pdf -gradients $DIR/grad-vert.png
+if ! grep -q '/ShadingType 2' $DIR/out.pdf || ! grep -q '/Sh0 sh' $DIR/out.pdf; then
+    fail "grad-vert.png with -gradients: PDF has no axial shading fill"
+fi
+trace_fmt eps -gradients $DIR/grad-vert.png
+if ! grep -q 'shfill' $DIR/out.eps || ! grep -q '%%LanguageLevel: 3' $DIR/out.eps; then
+    fail "grad-vert.png with -gradients: EPS has no shfill gradient"
+fi
+
+# Drop the lines a writer legitimately varies between runs (the EPS header
+# carries a timestamp, a title and the version), as other-output-formats does,
+# so the comparison sees only the traced content.
+norm() {
+    sed -e '/CreationDate/d' -e '/Title:/d' -e '/AutoTrace version/d' "$1"
+}
+for fmt in pdf eps; do
+    trace_fmt $fmt $DIR/two-shapes.png
+    norm $DIR/out.$fmt > $DIR/plain.$fmt
+    trace_fmt $fmt -gradients $DIR/two-shapes.png
+    if ! norm $DIR/out.$fmt | cmp -s $DIR/plain.$fmt -; then
+        fail "two-shapes.png $fmt traced differently with -gradients"
+    fi
+done
+
+rm -f $DIR/out.svg $DIR/plain.svg $DIR/out.pdf $DIR/plain.pdf $DIR/out.eps $DIR/plain.eps
 ok

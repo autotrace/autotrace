@@ -18,4 +18,12 @@
    at_splines_free().  */
 extern at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts);
 
+/* Build the axial (linear, type 2) shading dictionary for GRADIENT, in the
+   `<< /ShadingType 2 ... >>' syntax that PDF and PostScript share.  The PDF
+   writer names it in the page's /Shading resources and paints it with `sh',
+   the EPS writer passes it to `shfill'.  The endpoints are emitted in
+   autotrace's internal bottom-up coordinates, which both formats use directly
+   (unlike SVG, which flips y).  The caller owns the returned GString.  */
+extern GString *at_gradient_shading_dict(const at_gradient *gradient);
+
 #endif /* not GRADIENT_H */
