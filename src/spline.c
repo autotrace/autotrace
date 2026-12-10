@@ -75,6 +75,7 @@ spline_list_type empty_spline_list(void)
   spline_list_type answer;
   SPLINE_LIST_DATA(answer) = NULL;
   SPLINE_LIST_LENGTH(answer) = 0;
+  answer.gradient = NULL;
   return answer;
 }
 
@@ -99,6 +100,10 @@ spline_list_type *new_spline_list_with_spline(spline_type spline)
 void free_spline_list(spline_list_type spline_list)
 {
   g_free(SPLINE_LIST_DATA(spline_list));
+  if (spline_list.gradient != NULL) {
+    g_free(spline_list.gradient->stops);
+    g_free(spline_list.gradient);
+  }
 }
 
 /* Append the spline S to the list SPLINE_LIST.  */

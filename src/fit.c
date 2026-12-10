@@ -497,6 +497,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.keep_knees = FALSE;
   fitting_opts.subpixel_edges = FALSE;
   fitting_opts.restore_corners = FALSE;
+  fitting_opts.gradients = FALSE;
 
   return (fitting_opts);
 }

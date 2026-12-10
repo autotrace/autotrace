@@ -289,6 +289,10 @@ static gfloat parse_real(const gchar *s)
     more pixels than this; default is 2.0.\n\n\
 -filter-iterations <unsigned>: smooth the curve this many times\n\
     before fitting; default is 4.\n\n\
+-gradients: when the whole image is a single linear colour gradient, write\n\
+    it as one shape with a gradient fill (SVG) rather than a stack of flat\n\
+    colour bands; other output formats fall back to a flat colour.  Default\n\
+    doesn't.\n\n\
 -input-format: Available formats: %s.\n\n\
 -help: print this message.\n\n\
 -keep-knees: keep the pixels where an outline steps one pixel aside and\n\
@@ -365,6 +369,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"dpi", 1, 0, 0},
                                   {"error-threshold", 1, 0, 0},
                                   {"filter-iterations", 1, 0, 0},
+                                  {"gradients", 0, 0, 0},
                                   {"help", 0, 0, 0},
                                   {"input-format", 1, 0, 0},
                                   {"keep-knees", 0, 0, 0},
@@ -478,6 +483,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("filter-iterations"))
       fitting_opts->filter_iterations = atou(optarg);
+
+    else if (ARGUMENT_IS("gradients"))
+      fitting_opts->gradients = TRUE;
 
     else if (ARGUMENT_IS("help")) {
       char *ishortlist, *oshortlist;
