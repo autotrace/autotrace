@@ -320,3 +320,38 @@ Before opening it, check locally that `make distcheck` passes and that
   65 KB `autotrace.exe` means the libtool wrapper script was packaged instead of
   the program (issue #223).
 - Close the issues the release fixes, with a comment naming the release.
+
+### Updating the downstream packages after a release
+
+AutoTrace is packaged for macOS and Linux by **Homebrew** and for Windows by
+**MSYS2**. Both build from the GitHub release tarball
+(`https://github.com/autotrace/autotrace/archive/refs/tags/<version>.tar.gz`),
+so neither can be updated until the tag is pushed and GitHub has generated that
+archive. Bumping both is the last step of a release.
+
+- **Homebrew** — `Homebrew/homebrew-core`, `Formula/a/autotrace.rb`. The formula
+  has a `livecheck` block and no `no_autobump!` stanza, so homebrew-core's
+  autobump bot normally opens the version-bump pull request on its own within a
+  day or so of the GitHub release. Check that it did
+  (`gh pr list --repo Homebrew/homebrew-core --search autotrace --state all`);
+  if it hasn't, open one with `brew bump-formula-pr --version=<version>
+  autotrace`, which rewrites `url` and `sha256` for you. Never hand-edit the
+  `bottle` block — BrewTestBot rebuilds the bottles and rewrites it.
+
+- **MSYS2** — `msys2/MINGW-packages`, `mingw-w64-autotrace/PKGBUILD` (Peter is
+  the listed maintainer). There is no bot; open the pull request yourself. It
+  must:
+  1. set `pkgver` to the new version and reset `pkgrel=1`;
+  2. refresh the tarball's `sha256sums` entry (`updpkgsums`, or `makepkg -g`);
+  3. drop any patch that the new tarball already contains. As of 0.31.14 the
+     PKGBUILD still carries `001-no-undefined.patch` (the #518 `-no-undefined`
+     fix, which merged upstream *after* 0.31.14). The first release whose
+     tarball includes that fix must delete the patch file and its `source=()`
+     and `sha256sums=()` entries, and remove the `patch -p1 ...` line from
+     `prepare()`.
+
+  Contribute it as a normal cross-repo pull request from a personal fork, with
+  a **full** clone over SSH — never a shallow clone, which once force-pushed a
+  parentless root and auto-closed msys2/MINGW-packages#34313 (the clean
+  resubmission that landed the package was msys2/MINGW-packages#34325). The
+  MSYS2 maintainers merge it.
