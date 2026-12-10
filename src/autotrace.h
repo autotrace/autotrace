@@ -240,9 +240,9 @@ struct _at_fitting_opts_type {
 
 #define at_doc__gradients                                                                          \
   N_("gradients: when the whole image is a single linear colour gradient, "                        \
-     "write it as one shape with a gradient fill (SVG) rather than a stack of "                    \
-     "flat colour bands; other output formats fall back to a flat colour.  "                       \
-     "default doesn't.")
+     "write it as one shape with a gradient fill (SVG, PDF, EPS) rather than a "                   \
+     "stack of flat colour bands; other output formats fall back to a flat "                       \
+     "colour.  default doesn't.")
   gboolean gradients;
 };
 

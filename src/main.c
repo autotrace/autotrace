@@ -290,9 +290,9 @@ static gfloat parse_real(const gchar *s)
 -filter-iterations <unsigned>: smooth the curve this many times\n\
     before fitting; default is 4.\n\n\
 -gradients: when the whole image is a single linear colour gradient, write\n\
-    it as one shape with a gradient fill (SVG) rather than a stack of flat\n\
-    colour bands; other output formats fall back to a flat colour.  Default\n\
-    doesn't.\n\n\
+    it as one shape with a gradient fill (SVG, PDF, EPS) rather than a stack\n\
+    of flat colour bands; other output formats fall back to a flat colour.\n\
+    Default doesn't.\n\n\
 -input-format: Available formats: %s.\n\n\
 -help: print this message.\n\n\
 -keep-knees: keep the pixels where an outline steps one pixel aside and\n\

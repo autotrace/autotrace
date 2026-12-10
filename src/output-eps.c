@@ -14,6 +14,7 @@
 #include "spline.h"
 #include "color.h"
 #include "output-eps.h"
+#include "gradient.h"
 #include "autotrace.h"
 #include <math.h>
 #include <glib.h>
@@ -61,7 +62,19 @@
 /* This should be called before the others in this file.  It opens the
    output file `OUTPUT_NAME.ps', and writes some preliminary boilerplate. */
 
-static int output_eps_header(FILE *ps_file, gchar *name, int llx, int lly, int urx, int ury)
+/* TRUE if any outline in SHAPE carries a gradient fill (#440).  */
+static gboolean shape_has_gradient(spline_list_array_type shape)
+{
+  unsigned i;
+
+  for (i = 0; i < SPLINE_LIST_ARRAY_LENGTH(shape); i++)
+    if (SPLINE_LIST_ARRAY_ELT(shape, i).gradient != NULL)
+      return TRUE;
+  return FALSE;
+}
+
+static int output_eps_header(FILE *ps_file, gchar *name, int llx, int lly, int urx, int ury,
+                             gboolean has_gradient)
 {
   g_autoptr(GDateTime) date = g_date_time_new_now_local();
   g_autofree gchar *time = g_date_time_format(date, "%a %b %e %H:%M:%S %Y");
@@ -72,6 +85,9 @@ static int output_eps_header(FILE *ps_file, gchar *name, int llx, int lly, int u
   OUT("%%%%CreationDate: %s\n", time);
   OUT("%%%%BoundingBox: %d %d %d %d\n", llx, lly, urx, ury);
   OUT_LINE("%%DocumentData: Clean7Bit");
+  /* A gradient fill uses `shfill', a LanguageLevel 3 operator (#440).  */
+  if (has_gradient)
+    OUT_LINE("%%LanguageLevel: 3");
   OUT_LINE("%%EndComments");
 
   /* Prolog to define Illustrator commands.
@@ -103,6 +119,31 @@ static int output_eps_header(FILE *ps_file, gchar *name, int llx, int lly, int u
   return 0;
 }
 
+/* Paint a gradient-filled outline: build its path, clip to it, then paint the
+   axial shading inside it with the LanguageLevel 3 `shfill' operator (#440).  */
+static void out_eps_gradient(FILE *ps_file, spline_list_type list)
+{
+  spline_type first = SPLINE_LIST_ELT(list, 0);
+  unsigned this_spline;
+  GString *dict = at_gradient_shading_dict(list.gradient);
+
+  OUT_LINE("gsave");
+  OUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
+  for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
+    spline_type s = SPLINE_LIST_ELT(list, this_spline);
+
+    if (SPLINE_DEGREE(s) == LINEARTYPE)
+      OUT_COMMAND2(END_POINT(s).x, END_POINT(s).y, "l");
+    else
+      OUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
+                   END_POINT(s).y, "c");
+  }
+  OUT_LINE("closepath clip");
+  OUT("%s shfill\n", dict->str);
+  OUT_LINE("grestore");
+  g_string_free(dict, TRUE);
+}
+
 /* This outputs the PostScript code which produces the shape in
    SHAPE.  */
 
@@ -110,6 +151,9 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
 {
   unsigned this_list;
   spline_list_type list;
+  /* Whether a flat-colour compound path has been opened (*u) and still needs
+     its closing *U.  */
+  gboolean any_flat = FALSE;
 
   at_color last_color = {0, 0, 0};
 
@@ -121,8 +165,19 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
     list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
     first = SPLINE_LIST_ELT(list, 0);
 
-    if (this_list == 0 || !at_color_equal(&list.color, &last_color)) {
-      if (this_list > 0)
+    if (list.gradient != NULL) {
+      /* A gradient fill is self-contained (its own gsave ... grestore); close
+         any open flat compound path first.  */
+      if (any_flat) {
+        OUT_LINE("*U");
+        any_flat = FALSE;
+      }
+      out_eps_gradient(ps_file, list);
+      continue;
+    }
+
+    if (!any_flat || !at_color_equal(&list.color, &last_color)) {
+      if (any_flat)
         OUT_LINE("*U");
       c = k = 255 - list.color.r;
       m = 255 - list.color.g;
@@ -139,6 +194,7 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
           (double)k / 255.0, (shape.centerline || list.open) ? "K" : "k");
       OUT_LINE("*u");
       last_color = list.color;
+      any_flat = TRUE;
     }
     OUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
 
@@ -158,7 +214,7 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
     if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0)
       OUT_LINE((shape.centerline || list.open) ? "S" : "f");
   }
-  if (SPLINE_LIST_ARRAY_LENGTH(shape) > 0)
+  if (any_flat)
     OUT_LINE("*U");
 }
 
@@ -168,7 +224,7 @@ int output_eps_writer(FILE *ps_file, gchar *name, int llx, int lly, int urx, int
 {
   int result;
 
-  result = output_eps_header(ps_file, name, llx, lly, urx, ury);
+  result = output_eps_header(ps_file, name, llx, lly, urx, ury, shape_has_gradient(shape));
   if (result != 0)
     return result;
 

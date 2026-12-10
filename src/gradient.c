@@ -297,3 +297,45 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
 
   return splines;
 }
+
+/* Append a /FunctionType 2 exponential (linear, N=1) PDF/PostScript function
+   that runs from colour A to colour B over its whole domain.  */
+static void append_stop_function(GString *s, at_color a, at_color b)
+{
+  g_string_append_printf(
+      s, "<< /FunctionType 2 /Domain [0 1] /C0 [%g %g %g] /C1 [%g %g %g] /N 1 >>", a.r / 255.0,
+      a.g / 255.0, a.b / 255.0, b.r / 255.0, b.g / 255.0, b.b / 255.0);
+}
+
+GString *at_gradient_shading_dict(const at_gradient *gradient)
+{
+  GString *s = g_string_new(NULL);
+  unsigned i;
+
+  g_string_append_printf(
+      s, "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [%g %g %g %g] /Function ",
+      gradient->p1.x, gradient->p1.y, gradient->p2.x, gradient->p2.y);
+
+  if (gradient->n_stops <= 2) {
+    /* One exponential function interpolates the two end colours.  */
+    at_color a = gradient->stops[0].color;
+    at_color b = gradient->stops[gradient->n_stops > 1 ? 1 : 0].color;
+    append_stop_function(s, a, b);
+  } else {
+    /* A stitching function joins one exponential per pair of stops, split at
+       the interior stop offsets.  */
+    g_string_append(s, "<< /FunctionType 3 /Domain [0 1] /Functions [");
+    for (i = 0; i + 1 < gradient->n_stops; i++)
+      append_stop_function(s, gradient->stops[i].color, gradient->stops[i + 1].color);
+    g_string_append(s, "] /Bounds [");
+    for (i = 1; i + 1 < gradient->n_stops; i++)
+      g_string_append_printf(s, "%g ", gradient->stops[i].offset);
+    g_string_append(s, "] /Encode [");
+    for (i = 0; i + 1 < gradient->n_stops; i++)
+      g_string_append(s, "0 1 ");
+    g_string_append(s, "] >>");
+  }
+
+  g_string_append(s, " /Extend [true true] >>");
+  return s;
+}
