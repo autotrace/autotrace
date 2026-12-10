@@ -57,6 +57,8 @@ typedef struct _at_spline_list_type at_spline_list_type;
 typedef struct _at_spline_list_array_type at_spline_list_array_type;
 #define at_splines_type at_spline_list_array_type
 typedef enum _at_msg_type at_msg_type;
+typedef struct _at_gradient_stop at_gradient_stop;
+typedef struct _at_gradient at_gradient;
 
 /* A Bezier spline can be represented as four points in the real plane:
    a starting point, ending point, and two control points.  The
@@ -69,6 +71,22 @@ struct _at_spline_type {
   gfloat linearity;
 };
 
+/* A linear colour gradient a writer may fill an outline with instead of a
+   flat colour (issue #440).  The colour runs along the line from P1 to P2,
+   in the same coordinate system as the spline points; STOPS[i].offset is a
+   fraction from 0 (at P1) to 1 (at P2).  Only writers that can express a
+   gradient use it; the others fall back to COLOR.  */
+struct _at_gradient_stop {
+  gfloat offset;
+  at_color color;
+};
+
+struct _at_gradient {
+  at_real_coord p1, p2;
+  unsigned n_stops;
+  at_gradient_stop *stops;
+};
+
 /* Each outline in a character is typically represented by many
    splines.  So, here is a list structure for that:  */
 struct _at_spline_list_type {
@@ -77,6 +95,8 @@ struct _at_spline_list_type {
   gboolean clockwise;
   at_color color;
   gboolean open;
+  /* A linear gradient fill, or NULL to fill with COLOR as before (#440).  */
+  at_gradient *gradient;
 };
 
 /* Each character is in general made up of many outlines. So here is one
@@ -217,6 +237,13 @@ struct _at_fitting_opts_type {
      "moving the corner to their intersection; a smooth curve is left alone.  "                    \
      "default doesn't.  Best combined with subpixel-edges.")
   gboolean restore_corners;
+
+#define at_doc__gradients                                                                          \
+  N_("gradients: when the whole image is a single linear colour gradient, "                        \
+     "write it as one shape with a gradient fill (SVG) rather than a stack of "                    \
+     "flat colour bands; other output formats fall back to a flat colour.  "                       \
+     "default doesn't.")
+  gboolean gradients;
 };
 
 struct _at_input_opts_type {

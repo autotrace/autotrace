@@ -1,0 +1,64 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -gradients traces an image that is a single linear colour gradient as one
+# shape with a gradient fill, rather than a stack of flat colour bands, and
+# leaves anything that is not a gradient to normal tracing (issue #440).
+#
+# Made with
+#   magick -size 64x32 gradient:navy-gold \
+#     -depth 8 -strip -type TrueColor -define png:color-type=2 grad-vert.png
+#   magick -size 48x48 xc: -sparse-color barycentric '0,0 black 47,47 white' \
+#     -depth 8 -strip -type TrueColor -define png:color-type=2 grad-diag.png
+#   magick -size 64x64 xc:white -fill black -draw "rectangle 8,8 28,28" \
+#     -fill red -draw "rectangle 36,36 56,56" \
+#     -depth 8 -strip -type TrueColor -define png:color-type=2 two-shapes.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg -output-file $DIR/out.svg
+}
+paths() {
+    grep -c '<path' $DIR/out.svg
+}
+
+# Each gradient image becomes one path, filled from a <linearGradient>.
+for name in grad-vert grad-diag; do
+    trace -gradients $DIR/$name.png
+    if [ `paths` -ne 1 ]; then
+        fail "$name.png with -gradients: expected 1 path, got `paths`"
+    fi
+    if ! grep -q '<linearGradient ' $DIR/out.svg; then
+        fail "$name.png with -gradients: no <linearGradient> in the output"
+    fi
+    if ! grep -q 'fill:url(#grad' $DIR/out.svg; then
+        fail "$name.png with -gradients: the path is not filled from the gradient"
+    fi
+done
+
+# Without the option, the gradient falls back to a stack of flat bands.
+trace $DIR/grad-vert.png
+if [ `paths` -le 2 ] || grep -q '<linearGradient ' $DIR/out.svg; then
+    fail "grad-vert.png without -gradients: expected many flat bands, got `paths` path(s)"
+fi
+
+# An image that is not a single gradient is traced the same with or without
+# the option: detection must not fire, and must not change the output.
+trace $DIR/two-shapes.png
+mv $DIR/out.svg $DIR/plain.svg
+trace -gradients $DIR/two-shapes.png
+if grep -q '<linearGradient ' $DIR/out.svg; then
+    fail "two-shapes.png with -gradients: a non-gradient was flattened to a gradient"
+fi
+if ! cmp -s $DIR/plain.svg $DIR/out.svg; then
+    fail "two-shapes.png traced differently with -gradients"
+fi
+
+rm -f $DIR/out.svg $DIR/plain.svg
+ok

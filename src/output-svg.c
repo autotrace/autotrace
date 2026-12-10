@@ -31,6 +31,39 @@ static gfloat stroke_width(spline_list_type list, gfloat width_weight_factor)
   return n ? 2 * sum / n / width_weight_factor : 0;
 }
 
+/* Emit a <defs> entry for every outline that carries a linear gradient
+   (#440), each with an id derived from its index, so that out_splines() can
+   fill the outline with url(#gradN).  The gradient line and the overall
+   drawing share one coordinate system, flipped in y the same way.  */
+static void out_gradient_defs(FILE *file, spline_list_array_type shape, int height)
+{
+  unsigned this_list;
+  gboolean opened = FALSE;
+
+  for (this_list = 0; this_list < SPLINE_LIST_ARRAY_LENGTH(shape); this_list++) {
+    spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
+    at_gradient *g = list.gradient;
+    unsigned s;
+
+    if (g == NULL)
+      continue;
+    if (!opened) {
+      fputs("<defs>\n", file);
+      opened = TRUE;
+    }
+    fprintf(file,
+            "<linearGradient id=\"grad%u\" gradientUnits=\"userSpaceOnUse\" "
+            "x1=\"%g\" y1=\"%g\" x2=\"%g\" y2=\"%g\">\n",
+            this_list, g->p1.x, height - g->p1.y, g->p2.x, height - g->p2.y);
+    for (s = 0; s < g->n_stops; s++)
+      fprintf(file, "<stop offset=\"%g\" stop-color=\"#%02x%02x%02x\"/>\n", g->stops[s].offset,
+              g->stops[s].color.r, g->stops[s].color.g, g->stops[s].color.b);
+    fputs("</linearGradient>\n", file);
+  }
+  if (opened)
+    fputs("</defs>\n", file);
+}
+
 static void out_splines(FILE *file, spline_list_array_type shape, int height, gboolean separate)
 {
   unsigned this_list;
@@ -49,16 +82,21 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
     /* With -svg-separate-paths, each stroke too, so that it can be
        selected on its own (#112).  A filled outline stays in the path of
        its colour, where its holes are.  */
-    if (this_list == 0 || widths || (separate && (shape.centerline || list.open)) ||
+    if (this_list == 0 || widths || list.gradient != NULL ||
+        (separate && (shape.centerline || list.open)) ||
         !at_color_equal(&list.color, &last_color)) {
       if (this_list > 0) {
         if (!(shape.centerline || list.open))
           fputs("z", file);
         fputs("\"/>\n", file);
       }
-      fprintf(file, "<path style=\"%s:#%02x%02x%02x; %s:none;",
-              (shape.centerline || list.open) ? "stroke" : "fill", list.color.r, list.color.g,
-              list.color.b, (shape.centerline || list.open) ? "fill" : "stroke");
+      if (list.gradient != NULL && !(shape.centerline || list.open))
+        /* A gradient fill names the <defs> entry for this outline (#440).  */
+        fprintf(file, "<path style=\"fill:url(#grad%u); stroke:none;", this_list);
+      else
+        fprintf(file, "<path style=\"%s:#%02x%02x%02x; %s:none;",
+                (shape.centerline || list.open) ? "stroke" : "fill", list.color.r, list.color.g,
+                list.color.b, (shape.centerline || list.open) ? "fill" : "stroke");
       if (widths)
         /* Round caps make a dot, whose centerline has no length, visible.  */
         fprintf(file, " stroke-width:%.2f; stroke-linecap:round; stroke-linejoin:round;",
@@ -102,6 +140,7 @@ int output_svg_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ur
   fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", width,
           height);
 
+  out_gradient_defs(file, shape, height);
   out_splines(file, shape, height, opts != NULL && opts->svg_separate_paths);
   fputs("</svg>\n", file);
 

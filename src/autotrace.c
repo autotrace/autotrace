@@ -31,6 +31,7 @@
 #include "quantize.h"
 #include "thin-image.h"
 #include "despeckle.h"
+#include "gradient.h"
 #include "smooth.h"
 #include "antialias.h"
 #include "subpixel.h"
@@ -466,6 +467,20 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
 
   image_header.width = at_bitmap_get_width(bitmap);
   image_header.height = at_bitmap_get_height(bitmap);
+
+  /* When the whole image is one linear gradient, write it as a single shape
+     with a gradient fill rather than a stack of flat bands (#440).  This runs
+     before colour reduction, which would turn the gradient into bands, and
+     only for filled output; a gradient fill has no meaning for a centerline. */
+  if (opts->gradients && !opts->centerline) {
+    at_splines_type *grad_splines = detect_image_gradient(bitmap, opts);
+    if (grad_splines != NULL) {
+      g_free(subpixel_cov);
+      if (notify_progress)
+        notify_progress(1.0, progress_data);
+      return grad_splines;
+    }
+  }
 
   if (opts->color_count > 0) {
     quantize(bitmap, opts->color_count, opts->background_color, &myQuant, &cancel, &exp);
