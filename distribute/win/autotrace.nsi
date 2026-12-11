@@ -39,6 +39,10 @@ Section "" ;No components page, name is not important
 
   File /oname=autotrace.exe "../../.libs/autotrace.exe"
 
+  ; libautotrace is a DLL on MinGW since #518, so autotrace.exe needs it
+  ; beside itself.  The glob keeps working across soname bumps.
+  File "../../.libs/libautotrace-*.dll"
+
   File "${DLLPATH}/iconv.dll"
   File "${DLLPATH}/libffi-8.dll"
 !if ${FLAVOUR} == "win32"
@@ -74,6 +78,7 @@ SectionEnd ; end the section
 ; files in.
 Section "Uninstall"
   Delete "$INSTDIR\autotrace.exe"
+  Delete "$INSTDIR\libautotrace-*.dll"
   Delete "$INSTDIR\iconv.dll"
   Delete "$INSTDIR\libffi-8.dll"
 !if ${FLAVOUR} == "win32"
