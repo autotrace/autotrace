@@ -223,12 +223,18 @@ dnl
 dnl GLib2
 dnl
 
-PKG_CHECK_MODULES(GLIB2, glib-2.0 >= 2.58 gmodule-2.0 >= 2.58 gthread-2.0 >= 2.58 gobject-2.0 >= 2.58,
+dnl GLib 2.72 is the first release whose GArray counts its allocation in
+dnl gsize and refuses an array too large for guint, instead of silently
+dnl reallocating it to 16 bytes once it passes 2^31 bytes.  AutoTrace's own
+dnl arrays can grow that large for big images.
+PKG_CHECK_MODULES(GLIB2, glib-2.0 >= 2.72 gmodule-2.0 >= 2.72 gthread-2.0 >= 2.72 gobject-2.0 >= 2.72,
                   glib_ok=yes, glib_ok=no)
 if test "x${glib_ok}" != "xyes"; then
-   AC_MSG_ERROR([cannot find glib-2.0 >= 2.58])
+   AC_MSG_ERROR([cannot find glib-2.0 >= 2.72])
 else
-   :
+   dnl Warn at build time about any GLib API deprecated by, or newer than,
+   dnl the 2.72 floor, so the minimum stays honest.
+   GLIB2_CFLAGS="$GLIB2_CFLAGS -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_72 -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_72"
 fi
 
 dnl po/Makefile.in FIXME FIXME FIXME
