@@ -1,3 +1,16 @@
+What's new in AutoTrace 0.40.1?
+This release fixes the Windows installer only.  The library is unchanged
+from 0.40.0 (still libautotrace.so.4), and the source builds identically;
+only the packaged Windows binaries differ.
+
+Windows:
+- the installer now ships libautotrace-4.dll.  Since 0.40.0 built the
+  library as a DLL on MinGW, autotrace.exe links against it, but the
+  installer did not include it, so the installed autotrace.exe failed to
+  start (STATUS_DLL_NOT_FOUND).  The 0.40.0 installers were affected; the
+  0.40.0 source and the packages built from it were not (#528).
+
+
 What's new in AutoTrace 0.40.0?
 This release changes the library's interface.  It is libautotrace.so.4 and
 is not API- or ABI-compatible with the 0.31 line: public structures gained
