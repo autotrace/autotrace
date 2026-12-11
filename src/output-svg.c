@@ -130,6 +130,28 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
     fputs("\"/>\n", file);
 }
 
+/* The SVG/CSS suffix for a resize unit (issue #52).  */
+static const char *unit_suffix(at_output_dimension_unit unit)
+{
+  switch (unit) {
+  case AT_UNIT_PT:
+    return "pt";
+  case AT_UNIT_PC:
+    return "pc";
+  case AT_UNIT_MM:
+    return "mm";
+  case AT_UNIT_CM:
+    return "cm";
+  case AT_UNIT_IN:
+    return "in";
+  case AT_UNIT_PERCENT:
+    return "%";
+  case AT_UNIT_PX:
+  default:
+    return "px";
+  }
+}
+
 int output_svg_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ury,
                       at_output_opts_type *opts, spline_list_array_type shape, at_msg_func msg_func,
                       gpointer msg_data, gpointer user_data)
@@ -137,8 +159,24 @@ int output_svg_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ur
   int width = urx - llx;
   int height = ury - lly;
   fputs("<?xml version=\"1.0\" standalone=\"yes\"?>\n", file);
-  fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", width,
-          height);
+  if (opts != NULL && (opts->new_width > 0 || opts->new_height > 0) && width > 0 && height > 0) {
+    /* Resize (#52): give the <svg> the requested width and/or height and
+       scale the drawing through a viewBox of the traced pixel bounds.  With
+       only one of the two, the other keeps the aspect ratio.  */
+    double w = opts->new_width;
+    double h = opts->new_height;
+    const char *u = unit_suffix(opts->unit);
+    if (w <= 0)
+      w = h * width / height;
+    else if (h <= 0)
+      h = w * height / width;
+    fprintf(file,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g%s\" height=\"%g%s\""
+            " viewBox=\"0 0 %d %d\">\n",
+            w, u, h, u, width, height);
+  } else
+    fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">\n", width,
+            height);
 
   out_gradient_defs(file, shape, height);
   out_splines(file, shape, height, opts != NULL && opts->svg_separate_paths);

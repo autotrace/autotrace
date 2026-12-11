@@ -1,0 +1,69 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -W/-H resize SVG output to a given width or height, scaling the drawing
+# through a viewBox of the traced pixel bounds, and keeping the aspect ratio
+# when only one of the two is given (issue #52).
+#
+# box.png is 80x40 pixels (width:height = 2:1), made with
+#   magick -size 80x40 xc:white -fill black -draw "rectangle 10,10 70,30" \
+#     -depth 8 -strip -type TrueColor -define png:color-type=2 box.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+svgline() { # the <svg ...> element line for the given options
+    autotrace "$@" -output-format svg $DIR/box.png 2>/dev/null | grep '<svg '
+}
+
+# Without -W/-H the <svg> keeps the traced pixel size and has no viewBox: the
+# output is unchanged from before the option existed.
+line=`svgline`
+case "$line" in
+*'width="80"'*'height="40"'*) ;;
+*) fail "no-resize SVG is not 80x40: $line" ;;
+esac
+case "$line" in
+*viewBox*) fail "no-resize SVG should have no viewBox: $line" ;;
+esac
+
+# -W sets the width in the given unit, scales the height to keep 2:1, and adds
+# a viewBox of the pixel bounds.
+line=`svgline -W 10cm`
+case "$line" in
+*'width="10cm"'*'height="5cm"'*'viewBox="0 0 80 40"'*) ;;
+*) fail "-W 10cm: expected 10cm x 5cm with viewBox 0 0 80 40: $line" ;;
+esac
+
+# -H alone scales the width to keep the ratio.
+line=`svgline -H 100px`
+case "$line" in
+*'width="200px"'*'height="100px"'*'viewBox="0 0 80 40"'*) ;;
+*) fail "-H 100px: expected 200px x 100px with viewBox: $line" ;;
+esac
+
+# Both given are honoured as-is, with the shared unit.
+line=`svgline -W 8cm -H 3cm`
+case "$line" in
+*'width="8cm"'*'height="3cm"'*'viewBox="0 0 80 40"'*) ;;
+*) fail "-W 8cm -H 3cm: expected 8cm x 3cm with viewBox: $line" ;;
+esac
+
+# A bare number means px.
+line=`svgline -W 160`
+case "$line" in
+*'width="160px"'*'height="80px"'*) ;;
+*) fail "-W 160: expected 160px x 80px: $line" ;;
+esac
+
+# A unit the two axes disagree on is rejected.
+if svgline -W 10cm -H 4in >/dev/null 2>&1; then
+    fail "-W 10cm -H 4in: mismatched units should be rejected"
+fi
+
+rm -f $DIR/*.svg 2>/dev/null
+ok
