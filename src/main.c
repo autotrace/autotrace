@@ -249,6 +249,43 @@ static gfloat parse_real(const gchar *s)
   return (gfloat)value;
 }
 
+/* Parse a resize dimension such as "10.5cm" or "200" into a positive
+   length.  A unit suffix, if present, is returned in *UNIT and *HAS_UNIT is
+   set; a bare number leaves both untouched.  Exits on a bad number, an
+   unknown unit, or a value that isn't positive.  */
+static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gboolean *has_unit)
+{
+  static const struct {
+    const char *suffix;
+    at_output_dimension_unit unit;
+  } units[] = {{"px", AT_UNIT_PX}, {"pt", AT_UNIT_PT}, {"pc", AT_UNIT_PC},    {"mm", AT_UNIT_MM},
+               {"cm", AT_UNIT_CM}, {"in", AT_UNIT_IN}, {"%", AT_UNIT_PERCENT}};
+  gchar *end;
+  gdouble value = g_ascii_strtod(s, &end);
+
+  if (end == s)
+    FATAL(_("Invalid dimension: '%s'"), s);
+  while (g_ascii_isspace(*end))
+    end++;
+
+  *has_unit = FALSE;
+  if (*end != '\0') {
+    for (gsize i = 0; i < G_N_ELEMENTS(units); i++)
+      if (g_ascii_strcasecmp(end, units[i].suffix) == 0) {
+        *unit = units[i].unit;
+        *has_unit = TRUE;
+        break;
+      }
+    if (!*has_unit)
+      FATAL(_("Unknown unit in dimension '%s'; use px, pt, pc, mm, cm, in or %%"), s);
+  }
+
+  if (!(value > 0))
+    FATAL(_("Dimension must be positive: '%s'"), s);
+
+  return (gfloat)value;
+}
+
 /* Reading the options.  */
 
 #define USAGE1                                                                                     \
@@ -346,6 +383,11 @@ static gfloat parse_real(const gchar *s)
 -report-progress: report tracing status in real time.\n\n\
 -debug-bitmap: dump loaded bitmap to <input_name>.bitmap.ppm or pgm.\n\n\
 -version: print the version number of this program.\n\n\
+-W <dim>, -H <dim>: resize SVG output to this width (-W) or height (-H),\n\
+    keeping the aspect ratio if only one is given.  <dim> is a number with\n\
+    an optional unit: px (the default), pt, pc, mm, cm, in or %%.  The\n\
+    drawing is scaled through a viewBox; other output formats ignore it.\n\
+    For example, -W 10.5cm.\n\n\
 -width-weight-factor <real>: weight factor for fitting the linewidth.\n\n\
 "
 
@@ -356,6 +398,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 {
   int g; /* `getopt' return code.  */
   int option_index;
+  /* -W and -H share one unit; this tracks whether one was set explicitly,
+     so a second, different unit is rejected rather than silently ignored.  */
+  gboolean resize_unit_set = FALSE;
   struct option long_options[] = {{"background-color", 1, 0, 0},
                                   {"centerline", 0, 0, 0},
                                   {"charcode", 1, 0, 0},
@@ -370,6 +415,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"error-threshold", 1, 0, 0},
                                   {"filter-iterations", 1, 0, 0},
                                   {"gradients", 0, 0, 0},
+                                  {"H", 1, 0, 0},
                                   {"help", 0, 0, 0},
                                   {"input-format", 1, 0, 0},
                                   {"keep-knees", 0, 0, 0},
@@ -393,6 +439,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"svg-separate-paths", 0, 0, 0},
                                   {"tangent-surround", 1, 0, 0},
                                   {"version", 0, (int *)&printed_version, 1},
+                                  {"W", 1, 0, 0},
                                   {"width-weight-factor", 1, 0, 0},
                                   {0, 0, 0, 0}};
 
@@ -486,6 +533,25 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("gradients"))
       fitting_opts->gradients = TRUE;
+
+    else if (ARGUMENT_IS("W") || ARGUMENT_IS("H")) {
+      /* Resize the output to this width (-W) or height (-H), in SVG; see
+         at_output_opts_type.new_width (issue #52).  */
+      at_output_dimension_unit u = output_opts->unit;
+      gboolean has_unit;
+      gfloat value = parse_dimension(optarg, &u, &has_unit);
+
+      if (has_unit) {
+        if (resize_unit_set && u != output_opts->unit)
+          FATAL(_("-W and -H must use the same unit"));
+        output_opts->unit = u;
+        resize_unit_set = TRUE;
+      }
+      if (ARGUMENT_IS("W"))
+        output_opts->new_width = value;
+      else
+        output_opts->new_height = value;
+    }
 
     else if (ARGUMENT_IS("help")) {
       char *ishortlist, *oshortlist;

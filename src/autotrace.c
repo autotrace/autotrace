@@ -188,6 +188,9 @@ at_output_opts_type *at_output_opts_new(void)
   at_output_opts_type *opts = g_new(at_output_opts_type, 1);
   opts->dpi = AT_DEFAULT_DPI;
   opts->svg_separate_paths = FALSE;
+  opts->new_width = 0;
+  opts->new_height = 0;
+  opts->unit = AT_UNIT_PX;
   return opts;
 }
 

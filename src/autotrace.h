@@ -251,6 +251,20 @@ struct _at_input_opts_type {
   unsigned charcode; /* Character code used only in GF input. */
 };
 
+/* The unit a resize dimension (at_output_opts_type.new_width and
+   .new_height) is given in: a CSS/SVG length unit.  AT_UNIT_PX is the SVG
+   user unit, the same coordinates as the viewBox.  New units are added at
+   the end.  */
+typedef enum {
+  AT_UNIT_PX,
+  AT_UNIT_PT,
+  AT_UNIT_PC,
+  AT_UNIT_MM,
+  AT_UNIT_CM,
+  AT_UNIT_IN,
+  AT_UNIT_PERCENT,
+} at_output_dimension_unit;
+
 struct _at_output_opts_type {
   int dpi; /* DPI is used only in MIF output. */
   /* SVG output: write each stroke of a centerline trace (one traced with
@@ -259,6 +273,15 @@ struct _at_output_opts_type {
      without it, as their holes are subpaths of their path.  FALSE as set
      by at_output_opts_new().  */
   gboolean svg_separate_paths;
+  /* Resize (#52): the width and/or height of the output document, each in
+     UNIT, or 0 to use the traced pixel size.  If only one is set, the
+     other is scaled to keep the aspect ratio.  Only the SVG writer uses
+     them: it writes them as the <svg> width and height with a viewBox of
+     the traced pixel bounds, so the drawing scales.  at_output_opts_new()
+     sets both to 0 (no resize) and UNIT to AT_UNIT_PX.  */
+  gfloat new_width;
+  gfloat new_height;
+  at_output_dimension_unit unit;
 };
 
 struct _at_bitmap {

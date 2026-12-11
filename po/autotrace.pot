@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.31.13\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-10 20:49+0100\n"
+"POT-Creation-Date: 2026-12-11 18:30+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -241,7 +241,26 @@ msgstr ""
 
 #: src/main.c
 #, c-format
+msgid "Invalid dimension: '%s'"
+msgstr ""
+
+#: src/main.c
+#, c-format
+msgid "Unknown unit in dimension '%s'; use px, pt, pc, mm, cm, in or %%"
+msgstr ""
+
+#: src/main.c
+#, c-format
+msgid "Dimension must be positive: '%s'"
+msgstr ""
+
+#: src/main.c
+#, c-format
 msgid "Preset %s doesn't exist; -list-presets lists them"
+msgstr ""
+
+#: src/main.c
+msgid "-W and -H must use the same unit"
 msgstr ""
 
 #: src/main.c
