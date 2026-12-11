@@ -1,3 +1,98 @@
+What's new in AutoTrace 0.40.0?
+This release changes the library's interface.  It is libautotrace.so.4 and
+is not API- or ABI-compatible with the 0.31 line: public structures gained
+members, and new functions and an enum were added.  See the installed
+headers for the details.
+
+Security:
+- the native TGA reader overflowed the heap on 32-bit images, overflowed
+  an integer, and shared RLE state between images (GHSA-c4w4-hw85-3m6v,
+  high).
+- the PNM reader called an uninitialised function pointer for an unknown
+  PNM type (GHSA-rgh6-2qv6-hx52, high).
+- despeckling an RGB image larger than about 716 million pixels read and
+  wrote out of bounds (GHSA-4vm4-phf3-4pfr, medium).
+- collecting very many outlines overflowed a heap buffer on GLib before
+  2.72 (GHSA-f847-h4mj-mgmf, medium); 2.72 is now the minimum (#500).
+- the EMF writer kept its colour tables in file statics, so concurrent
+  writes from a library client could free them twice (GHSA-6hvf-q3qj-fj9v,
+  low).
+- an uninitialised stack value could decide a byte of SVG output for an
+  empty trace (GHSA-666m-6qxm-3623, low).
+
+Presets and fitting options:
+- -preset and -list-presets start from a set of options tuned for a kind
+  of image: lineart, logo, photo or scan (#343).  Clients use
+  at_fitting_opts_new_preset(), at_fitting_opts_preset_names() and
+  at_fitting_opts_preset_description().
+- -smoothness runs an edge-preserving blur before colour reduction, so
+  photographs trace into fewer, cleaner regions; the photo preset sets it
+  (#441).
+- -snap-antialiasing gives each anti-aliased edge pixel the nearer of the
+  flat colours on either side, so anti-aliased artwork traces as hard
+  edges rather than many thin bands.
+- -subpixel-edges places each outline edge at the sub-pixel position read
+  from the anti-aliased pixels across it (#348).
+- -restore-corners puts back a sharp corner that anti-aliasing or blur
+  rounded (#438).
+- -keep-knees keeps the one-pixel steps that are otherwise removed before
+  fitting.
+
+Tracing:
+- corners are kept where they were being lost: at the image's edges, in
+  regions only a few pixels across, and on both sides of a border shared
+  by two colours.
+- a grey image with a non-grey background is traced as its RGB copy, so
+  the background colour is not forced to grey.
+- colour reduction keeps the colour nearest the background, and handles an
+  image that is all background and very large boxes on Windows.
+
+Centerline tracing:
+- -svg-separate-paths writes each stroke as its own SVG <path>, rather than
+  one path of subpaths per colour (#112).
+- the points are placed more accurately: half-widths are a quarter pixel
+  tighter, a stroke may step onto the first row and column, a loop found by
+  two walks is closed, and odd- and even-width strokes are told apart.
+- a closed centerline is closed in the SVG, EPS, PDF, EPD, Sketch, FIG and
+  EMF writers.
+
+Output:
+- -gradients writes a whole-image linear colour gradient as one
+  gradient-filled shape in SVG, PDF and EPS, rather than a stack of flat
+  bands; other formats fall back to a flat colour (#440).
+- -W and -H resize SVG output to a given width or height, with a unit
+  (px, pt, pc, mm, cm, in or %), scaling the drawing through a viewBox and
+  keeping the aspect ratio when only one is given (#52).
+
+Input:
+- a reader reports each failure once, with a precise AT_ERROR code.
+- at_bitmap_read() returns NULL when a file cannot be read or is invalid,
+  instead of an empty or partial bitmap (#414).
+- the BMP reader reads a 16/24/32-bpp row's pixels apart from its padding,
+  and warns when the file ends before the bitmap does.
+- the TGA reader reads pixels at their own size, keeps RLE state per image,
+  mirrors a bottom-right-origin image correctly, and no longer warns about
+  a valid TGA 2.0 footer.
+
+Library:
+- new functions report failures through a GError, as GLib functions do:
+  at_bitmap_read_with_error(), at_splines_trace() and
+  at_splines_write_with_error().  The existing at_bitmap_read(),
+  at_splines_new_full() and at_splines_write() stay (#345).
+- at_set_log_level() lets a client turn off the per-point debugging
+  messages, which also lets fitting use one thread per processor (#388).
+- a client can cancel despeckling, quantisation and thinning, not only
+  fitting; a cancel is remembered rather than asked again; and progress is
+  never reported backwards.
+
+Build and packaging:
+- GLib 2.72 or later is required (#500).
+- libautotrace builds as a DLL on MinGW-w64 (#518).
+- configure rejects a --with or --without value it does not recognise.
+- the Windows installer writes an uninstaller and an "Installed apps"
+  entry.
+
+
 What's new in AutoTrace 0.31.13?
 This release is API and ABI compatible with 0.31.12 (libautotrace.so.3).
 
