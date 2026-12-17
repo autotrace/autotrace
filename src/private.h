@@ -22,6 +22,10 @@ struct _at_bitmap_reader {
 struct _at_spline_writer {
   at_output_func func;
   gpointer data;
+  /* TRUE if this writer reads arc splines (AT_CIRCLETYPE/AT_ELLIPSETYPE)
+     itself; otherwise the library flattens them to cubics before the
+     writer runs.  Set at registration (module.c). */
+  gboolean handles_arcs;
 };
 
 int at_input_init(void);

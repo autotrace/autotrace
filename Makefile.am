@@ -125,6 +125,8 @@ libautotrace_la_SOURCES =\
 		src/gradient.h \
 		src/shapes.c \
 		src/shapes.h \
+		src/arc.c \
+		src/arc.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \
