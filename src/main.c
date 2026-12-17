@@ -302,6 +302,9 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -color-count <unsigned>: number of colors a color bitmap is reduced to,\n\
     it does not work on grayscale, allowed are 1..256;\n\
     default is 0, that means no color reduction is done.\n\n\
+-compress: in PDF output, compress the page content stream with the\n\
+    /FlateDecode filter, making the file smaller; other formats ignore it.\n\
+    Default doesn't.\n\n\
 -corner-always-threshold <angle-in-degrees>: if the angle at a pixel is\n\
     less than this, it is considered a corner, even if it is within\n\
     `corner-surround' pixels of another corner; default is 60.\n\n\
@@ -412,6 +415,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"centerline", 0, 0, 0},
                                   {"charcode", 1, 0, 0},
                                   {"color-count", 1, 0, 0},
+                                  {"compress", 0, 0, 0},
                                   {"corner-always-threshold", 1, 0, 0},
                                   {"corner-surround", 1, 0, 0},
                                   {"corner-threshold", 1, 0, 0},
@@ -504,6 +508,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
         FATAL("%s", error->message);
       input_opts->background_color = at_color_copy(fitting_opts->background_color);
     }
+
+    else if (ARGUMENT_IS("compress"))
+      output_opts->compress = TRUE;
 
     else if (ARGUMENT_IS("centerline"))
       fitting_opts->centerline = TRUE;

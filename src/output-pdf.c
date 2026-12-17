@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
+#include <zlib.h>
 
 /* Everything is written through pdf_out() so that the number of bytes
    written so far is known: the cross-reference table at the end of the
@@ -183,7 +184,48 @@ static void out_pdf_gradient(GString *stream, spline_list_type list, unsigned id
 /* This outputs the content stream (object 5) which draws the shape in
    SHAPE.  */
 
-static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape)
+/* Write the finished content stream as object 5.  When COMPRESS is set, the
+   bytes are deflated and the dictionary gains /Filter /FlateDecode (zlib's
+   compress2() produces exactly the zlib stream that filter expects); if the
+   compression fails for any reason, the stream is written uncompressed so the
+   file is still valid. */
+static void output_pdf_stream(pdf_writer *pdf, GString *stream, gboolean compress)
+{
+  guchar *cbuf = NULL;
+
+  if (compress) {
+    uLongf clen = compressBound(stream->len);
+
+    cbuf = g_malloc(clen);
+    if (compress2(cbuf, &clen, (const Bytef *)stream->str, stream->len, Z_DEFAULT_COMPRESSION) ==
+        Z_OK) {
+      pdf_begin_object(pdf, 5);
+      OUT("   << /Length %lu /Filter /FlateDecode >>\n", (unsigned long)clen);
+      OUT_LINE("stream");
+      fwrite(cbuf, 1, clen, pdf->file);
+      pdf->pos += clen;
+      /* The deflated payload can end in any byte; PDF wants an EOL before
+         `endstream', and it is not counted in /Length.  (The uncompressed
+         stream below already ends in a newline of its own.)  */
+      OUT("\n");
+      OUT_LINE("endstream");
+      OUT_LINE("endobj");
+      g_free(cbuf);
+      return;
+    }
+    g_free(cbuf);
+  }
+
+  pdf_begin_object(pdf, 5);
+  OUT("   << /Length %zu >>\n", stream->len);
+  OUT_LINE("stream");
+  fwrite(stream->str, 1, stream->len, pdf->file);
+  pdf->pos += stream->len;
+  OUT_LINE("endstream");
+  OUT_LINE("endobj");
+}
+
+static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape, gboolean compress)
 {
   GString *stream = g_string_new(NULL);
   unsigned this_list;
@@ -241,13 +283,7 @@ static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape)
   if (any_flat)
     SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
 
-  pdf_begin_object(pdf, 5);
-  OUT("   << /Length %zu >>\n", stream->len);
-  OUT_LINE("stream");
-  fwrite(stream->str, 1, stream->len, pdf->file);
-  pdf->pos += stream->len;
-  OUT_LINE("endstream");
-  OUT_LINE("endobj");
+  output_pdf_stream(pdf, stream, compress);
 
   g_string_free(stream, TRUE);
 }
@@ -287,7 +323,7 @@ int output_pdf_writer(FILE *pdf_file, gchar *name, int llx, int lly, int urx, in
   pdf_writer *pdf = &writer;
 
   output_pdf_header(pdf, llx, lly, urx, ury, shape);
-  output_pdf_content(pdf, shape);
+  output_pdf_content(pdf, shape, opts && opts->compress);
   output_pdf_tailor(pdf);
 
   return 0;
