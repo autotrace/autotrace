@@ -123,6 +123,8 @@ libautotrace_la_SOURCES =\
 		src/subpixel.h \
 		src/gradient.c \
 		src/gradient.h \
+		src/shapes.c \
+		src/shapes.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \
