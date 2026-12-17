@@ -185,6 +185,22 @@ fi
 AM_CONDITIONAL(HAVE_LIBPNG, test $HAVE_LIBPNG = yes)
 
 dnl
+dnl zlib (for the compressed-SVG .svgz writer, issue #352)
+dnl
+dnl Prefer pkg-config, but fall back to the plain library and header: on macOS
+dnl zlib ships in the SDK with no zlib.pc (and Homebrew's is keg-only), so
+dnl PKG_CHECK_MODULES alone would abort configure even though -lz works.
+PKG_CHECK_MODULES([ZLIB],[zlib],[],[
+	AC_CHECK_HEADER([zlib.h],[],
+		[AC_MSG_ERROR([zlib.h not found; zlib is required for .svgz output])])
+	AC_CHECK_LIB([z],[deflate],[ZLIB_LIBS="-lz"],
+		[AC_MSG_ERROR([zlib (-lz) not found; zlib is required for .svgz output])])
+	ZLIB_CFLAGS=""
+	AC_SUBST([ZLIB_LIBS])
+	AC_SUBST([ZLIB_CFLAGS])
+])
+
+dnl
 dnl pstoedit library
 dnl
 

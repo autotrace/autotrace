@@ -43,6 +43,7 @@ int install_input_magick_readers(void)
 #include "output-p2e.h"
 #include "output-sk.h"
 #include "output-svg.h"
+#include "output-svgz.h"
 #include "output-ugs.h"
 #include "output-fig.h"
 #include "output-emf.h"
@@ -130,6 +131,14 @@ static int install_output_writers(void)
     at_spline_writer *svg = at_output_get_handler_by_suffix("svg");
     if (svg != NULL)
       svg->handles_arcs = TRUE;
+  }
+  /* Compressed SVG: gzip of the SVG writer's output (issue #352).  It goes
+     through the same arc-aware SVG writer, so it reads arcs too. */
+  at_output_add_handler("SVGZ", "Compressed Scalable Vector Graphics", output_svgz_writer);
+  {
+    at_spline_writer *svgz = at_output_get_handler_by_suffix("svgz");
+    if (svgz != NULL)
+      svgz->handles_arcs = TRUE;
   }
   at_output_add_handler_full("UGS", "Unicode glyph source", output_ugs_writer, 0, &glyph_metrics,
                              NULL);
