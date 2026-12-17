@@ -371,6 +371,47 @@ static void rest_progress(gfloat percentage, gpointer data)
   client->notify_progress(SNAP_PROGRESS + (1 - SNAP_PROGRESS) * percentage, client->progress_data);
 }
 
+/* Above this many distinct colours, a centerline trace warns (see below).
+   Anti-aliased or photographic input runs to hundreds of colours; a drawing
+   meant to be centerlined per colour has only a handful, so this catches the
+   former without nagging the latter. */
+#define CENTERLINE_COLOUR_HINT 16
+
+/* Count the distinct colours in BITMAP, stopping once more than CAP are
+   found: the callers only need to know whether a threshold is exceeded, and
+   a tight cap bounds the work and memory on a large image.  The scan can
+   visit every pixel, so it polls CANCEL like the other per-pixel passes and
+   stops early when the client cancels; the caller then sees cancel->cancelled
+   and returns NULL. */
+static unsigned int count_colours_capped(const at_bitmap *bitmap, unsigned int cap,
+                                         cancel_hook *cancel)
+{
+  unsigned short width = at_bitmap_get_width(bitmap);
+  unsigned short height = at_bitmap_get_height(bitmap);
+  GHashTable *seen = g_hash_table_new(g_direct_hash, g_direct_equal);
+  unsigned int n = 0;
+  size_t steps = 0;
+
+  for (unsigned short row = 0; row < height && n <= cap; row++) {
+    for (unsigned short col = 0; col < width; col++) {
+      at_color c;
+      guint key;
+
+      if (steps++ % STEPS_PER_CANCEL_CHECK == STEPS_PER_CANCEL_CHECK - 1 &&
+          cancel_requested(cancel))
+        goto done;
+      at_bitmap_get_color(bitmap, row, col, &c);
+      key = ((guint)c.r << 16) | ((guint)c.g << 8) | (guint)c.b;
+      if (g_hash_table_add(seen, GUINT_TO_POINTER(key)) && ++n > cap)
+        break;
+    }
+  }
+
+done:
+  g_hash_table_destroy(seen);
+  return n;
+}
+
 /* trace_bitmap modifies its argument BITMAP when snap_antialiased,
    despeckle, quantize and/or thin_image are invoked. */
 static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *opts,
@@ -494,6 +535,32 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     if (cancel.cancelled) {
       g_free(subpixel_cov);
       return NULL;
+    }
+  }
+
+  /* A centerline is traced for every colour region separately, so an
+     anti-aliased or photographic image, whose edges are a band of
+     intermediate colours, produces a stray line along each of them rather
+     than one line down the stroke (issue #350).  Colour reduction collapses
+     those bands; when the caller asked for none, warn once and point at the
+     options that do it.  The warning only hints -- a genuinely multi-colour
+     drawing centerlined on purpose trips neither branch, having few colours,
+     and setting either option silences it. */
+  if (opts->centerline && opts->color_count == 0 && !opts->snap_antialiasing) {
+    unsigned int ncolours = count_colours_capped(bitmap, CENTERLINE_COLOUR_HINT, &cancel);
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
+    if (ncolours > CENTERLINE_COLOUR_HINT) {
+      gchar *msg =
+          g_strdup_printf("-centerline traces each colour region separately, and this image "
+                          "has more than %d colours, so anti-aliased edges become extra "
+                          "lines; use -color-count 2 or -snap-antialiasing to trace a single "
+                          "centreline",
+                          CENTERLINE_COLOUR_HINT);
+      at_exception_warning(&exp, msg);
+      g_free(msg);
     }
   }
 
