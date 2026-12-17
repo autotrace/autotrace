@@ -20,6 +20,7 @@
 #include "pxl-outline.h"
 #include "epsilon-equal.h"
 #include "subpixel.h"
+#include "shapes.h"
 #include <glib.h>
 #include <math.h>
 #ifndef FLT_MAX
@@ -498,6 +499,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.subpixel_edges = FALSE;
   fitting_opts.restore_corners = FALSE;
   fitting_opts.gradients = FALSE;
+  fitting_opts.recognize_lines = FALSE;
 
   return (fitting_opts);
 }
@@ -628,6 +630,23 @@ spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list
     memcpy(&(curve_list_splines.color), &(O_LIST_OUTLINE(pixel_outline_list, this_list).color),
            sizeof(at_color));
     append_spline_list(&char_splines, curve_list_splines);
+  }
+
+  /* Recognise lines (issue #349): straighten near-straight edges and square
+     up near-axis ones.  Done after every outline is assembled, so the fits no
+     longer share spline indices.  An outline that shares a colour border is
+     left alone: moving an endpoint there would open a gap against the
+     neighbouring region.  Skipped under -preserve-width: there the control
+     points carry per-point stroke width in their z, which straightening and
+     merging would discard, changing the width profile that output-er.c writes
+     as its WeightKey.  */
+  if (fitting_opts->recognize_lines && !fitting_opts->preserve_width) {
+    unsigned li;
+    for (li = 0; li < SPLINE_LIST_ARRAY_LENGTH(char_splines); li++) {
+      if (borders != NULL && borders[li].shared)
+        continue;
+      snap_lines(&SPLINE_LIST_ARRAY_ELT(char_splines, li));
+    }
   }
 cleanup:
   /* After a cancel or a fatal error, outlines may still be fitting.  */

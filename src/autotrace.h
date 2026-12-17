@@ -244,6 +244,13 @@ struct _at_fitting_opts_type {
      "stack of flat colour bands; other output formats fall back to a flat "                       \
      "colour.  default doesn't.")
   gboolean gradients;
+
+#define at_doc__recognize_lines                                                                    \
+  N_("recognize-lines: straighten an edge that is nearly straight into an "                        \
+     "exact line, and square up a line that runs within 2.5 degrees of "                           \
+     "horizontal or vertical onto that axis, for cleaner technical drawings, "                     \
+     "logos and CNC/laser art; default doesn't.")
+  gboolean recognize_lines;
 };
 
 struct _at_input_opts_type {

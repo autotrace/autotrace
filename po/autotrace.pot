@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.40.1\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-11 18:43+0100\n"
+"POT-Creation-Date: 2026-12-17 00:49+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -209,6 +209,14 @@ msgid ""
 "as one shape with a gradient fill (SVG, PDF, EPS) rather than a stack of "
 "flat colour bands; other output formats fall back to a flat colour.  default "
 "doesn't."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"recognize-lines: straighten an edge that is nearly straight into an exact "
+"line, and square up a line that runs within 2.5 degrees of horizontal or "
+"vertical onto that axis, for cleaner technical drawings, logos and CNC/laser "
+"art; default doesn't."
 msgstr ""
 
 #: src/color.c

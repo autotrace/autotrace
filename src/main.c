@@ -358,6 +358,10 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -preset <name>: start from the options of the preset <name>, one of\n\
     lineart, logo, photo and scan (see -list-presets).  It applies before\n\
     every other option, wherever it is, so they change it.\n\n\
+-recognize-lines: straighten an edge that is nearly straight into an exact\n\
+    line, and square up a line that runs within 2.5 degrees of horizontal or\n\
+    vertical onto that axis, for cleaner technical drawings, logos and\n\
+    CNC/laser art.  Default doesn't.\n\n\
 -remove-adjacent-corners: remove corners that are adjacent.\n\n\
 -restore-corners: put back a sharp corner that anti-aliasing or blur has\n\
     rounded, by fitting a line to the edge on either side of the bend and\n\
@@ -430,6 +434,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"output-format", 1, 0, 0},
                                   {"preserve-width", 0, 0, 0},
                                   {"preset", 1, 0, 0},
+                                  {"recognize-lines", 0, 0, 0},
                                   {"remove-adjacent-corners", 0, 0, 0},
                                   {"report-progress", 0, (int *)&report_progress, 1},
                                   {"restore-corners", 0, 0, 0},
@@ -634,6 +639,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("restore-corners"))
       fitting_opts->restore_corners = TRUE;
+
+    else if (ARGUMENT_IS("recognize-lines"))
+      fitting_opts->recognize_lines = TRUE;
 
     else if (ARGUMENT_IS("smoothness"))
       fitting_opts->smoothness = parse_real(optarg);
