@@ -301,6 +301,11 @@ struct _at_output_opts_type {
   gfloat new_width;
   gfloat new_height;
   at_output_dimension_unit unit;
+  /* PDF output: compress the page content stream with the /FlateDecode
+     filter (zlib), making the file smaller at some CPU cost.  Other
+     writers ignore it.  FALSE as set by at_output_opts_new(), so the
+     default .pdf output is unchanged.  */
+  gboolean compress;
 };
 
 struct _at_bitmap {
