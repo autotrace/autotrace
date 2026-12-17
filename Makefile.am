@@ -75,6 +75,7 @@ output_src=src/output-eps.c src/output-eps.h \
 	   src/output-fig.c src/output-fig.h \
 	   src/output-sk.c src/output-sk.h \
 	   src/output-svg.c src/output-svg.h \
+	   src/output-svgz.c src/output-svgz.h \
 	   src/output-ugs.c src/output-ugs.h \
 	   src/output-p2e.c src/output-p2e.h \
 	   src/output-emf.c src/output-emf.h \
@@ -153,6 +154,7 @@ libautotrace_la_LIBADD =			\
 		$(GRAPHICSMAGICK_LIBS)		\
 		$(IMAGEMAGICK_LIBS)		\
 		$(LIBPNG_LIBS)			\
+		$(ZLIB_LIBS)			\
 		$(LIBPSTOEDIT_LIBS)		\
 		$(GLIB2_LIBS)			\
 		$(LTLIBINTL)			\
@@ -171,13 +173,14 @@ autotrace_SOURCES=\
 		src/atou.h				\
 		src/main.c
 
-AM_CPPFLAGS = -DG_LOG_DOMAIN=\"autotrace\" $(GRAPHICSMAGICK_CFLAGS) $(IMAGEMAGICK_CFLAGS) $(LIBPNG_CFLAGS) $(LIBPSTOEDIT_CFLAGS) $(GLIB2_CFLAGS) -DLOCALEDIR=\""$(datadir)/locale"\"
+AM_CPPFLAGS = -DG_LOG_DOMAIN=\"autotrace\" $(GRAPHICSMAGICK_CFLAGS) $(IMAGEMAGICK_CFLAGS) $(LIBPNG_CFLAGS) $(ZLIB_CFLAGS) $(LIBPSTOEDIT_CFLAGS) $(GLIB2_CFLAGS) -DLOCALEDIR=\""$(datadir)/locale"\"
 
 autotrace_LDADD =				\
 		libautotrace.la			\
 		$(GRAPHICSMAGICK_LIBS)		\
 		$(IMAGEMAGICK_LIBS)		\
 		$(LIBPNG_LIBS)		\
+		$(ZLIB_LIBS)			\
 		$(LIBPSTOEDIT_LIBS)		\
 		$(GLIB2_LIBS)			\
 		$(POPT_LIBS)			\
