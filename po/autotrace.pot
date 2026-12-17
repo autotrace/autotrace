@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.40.1\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-17 00:49+0100\n"
+"POT-Creation-Date: 2026-12-17 09:13+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -217,6 +217,13 @@ msgid ""
 "line, and square up a line that runs within 2.5 degrees of horizontal or "
 "vertical onto that axis, for cleaner technical drawings, logos and CNC/laser "
 "art; default doesn't."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"recognize-arcs: replace a closed outline that is really a circle or an "
+"ellipse with a single exact arc, for cleaner technical drawings, logos and "
+"CNC/laser art; default doesn't."
 msgstr ""
 
 #: src/color.c

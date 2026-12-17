@@ -59,6 +59,7 @@ static at_output_format_entry *at_output_format_new(const gchar *descr, at_outpu
   if (entry) {
     entry->writer.func = writer;
     entry->writer.data = user_data;
+    entry->writer.handles_arcs = FALSE;
     entry->descr = g_strdup(descr);
     entry->user_data_destroy_func = user_data_destroy_func;
   }

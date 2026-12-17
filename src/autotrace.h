@@ -37,8 +37,14 @@ enum _at_polynomial_degree {
   AT_PARALLELELLIPSETYPE = 4,
   AT_ELLIPSETYPE = 5,
   AT_CIRCLETYPE = 6
-  /* not the real number of points to define a
-     circle but to distinguish between a cubic spline */
+  /* AT_CIRCLETYPE and AT_ELLIPSETYPE are not a count of control points but
+     a tag: the spline is an arc, produced by -recognize-arcs, and its point
+     array v[] is packed rather than holding a Bezier.  For AT_CIRCLETYPE,
+     v[0] is the centre and v[1].x the radius.  For AT_ELLIPSETYPE, v[0] is
+     the centre, v[1] the two semi-axes (x along the rotated axis, y across
+     it) and v[2].x the rotation in radians, counter-clockwise from +x.  A
+     writer that cannot express an arc never sees one: the library flattens
+     it to cubic Beziers first.  AT_PARALLELELLIPSETYPE is unused. */
 };
 
 enum _at_msg_type {
@@ -251,6 +257,12 @@ struct _at_fitting_opts_type {
      "horizontal or vertical onto that axis, for cleaner technical drawings, "                     \
      "logos and CNC/laser art; default doesn't.")
   gboolean recognize_lines;
+
+#define at_doc__recognize_arcs                                                                     \
+  N_("recognize-arcs: replace a closed outline that is really a circle or an "                     \
+     "ellipse with a single exact arc, for cleaner technical drawings, logos "                     \
+     "and CNC/laser art; default doesn't.")
+  gboolean recognize_arcs;
 };
 
 struct _at_input_opts_type {

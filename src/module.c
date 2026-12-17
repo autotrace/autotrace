@@ -124,6 +124,13 @@ static int install_output_writers(void)
   at_output_add_handler("POV", "Povray format", output_pov_writer);
   at_output_add_handler("SK", "Sketch", output_sk_writer);
   at_output_add_handler("SVG", "Scalable Vector Graphics", output_svg_writer);
+  /* SVG emits <circle>/<ellipse> arcs natively; every other writer gets
+     them flattened to cubics (issue #349). */
+  {
+    at_spline_writer *svg = at_output_get_handler_by_suffix("svg");
+    if (svg != NULL)
+      svg->handles_arcs = TRUE;
+  }
   at_output_add_handler_full("UGS", "Unicode glyph source", output_ugs_writer, 0, &glyph_metrics,
                              NULL);
 

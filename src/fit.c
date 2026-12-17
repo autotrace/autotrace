@@ -21,6 +21,7 @@
 #include "epsilon-equal.h"
 #include "subpixel.h"
 #include "shapes.h"
+#include "arc.h"
 #include <glib.h>
 #include <math.h>
 #ifndef FLT_MAX
@@ -500,6 +501,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.restore_corners = FALSE;
   fitting_opts.gradients = FALSE;
   fitting_opts.recognize_lines = FALSE;
+  fitting_opts.recognize_arcs = FALSE;
 
   return (fitting_opts);
 }
@@ -646,6 +648,20 @@ spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list
       if (borders != NULL && borders[li].shared)
         continue;
       snap_lines(&SPLINE_LIST_ARRAY_ELT(char_splines, li));
+    }
+  }
+
+  /* Recognise arcs (issue #349): a closed outline that a circle or ellipse
+     fits within a conservative tolerance becomes one exact arc spline.  Same
+     guards as the line pass: a shared-border outline is left alone so the
+     colour regions stay joined, and -preserve-width is skipped because
+     replacing the ring with an arc discards the per-point width in z. */
+  if (fitting_opts->recognize_arcs && !fitting_opts->preserve_width) {
+    unsigned li;
+    for (li = 0; li < SPLINE_LIST_ARRAY_LENGTH(char_splines); li++) {
+      if (borders != NULL && borders[li].shared)
+        continue;
+      recognize_arcs(&SPLINE_LIST_ARRAY_ELT(char_splines, li));
     }
   }
 cleanup:

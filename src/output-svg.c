@@ -12,6 +12,8 @@
 #include "spline.h"
 #include "color.h"
 #include "output-svg.h"
+#include "arc.h"
+#include <math.h>
 
 /* With -preserve-width the centerline fitter stores the distance from each
    point to the edge of the stroke, scaled by the width weight factor, in the
@@ -103,17 +105,42 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
                 stroke_width(list, shape.width_weight_factor));
       fputs("\" d=\"", file);
     }
-    fprintf(file, "M%g %g", START_POINT(first).x, height - START_POINT(first).y);
-    for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
-      spline_type s = SPLINE_LIST_ELT(list, this_spline);
-
-      if (SPLINE_DEGREE(s) == LINEARTYPE) {
-        fprintf(file, "L%g %g", END_POINT(s).x, height - END_POINT(s).y);
+    if (SPLINE_LIST_LENGTH(list) == 1 && spline_is_arc(first)) {
+      /* A circle or ellipse (issue #349): two 180-degree elliptical arcs.
+         rx lies along THETA (radians, counter-clockwise in model space), so
+         under the y-flip the SVG x-axis-rotation is -THETA.  The sweep flag
+         carries the outline's winding, so a ring keeps its hole. */
+      double cx = first.v[0].x, cy = first.v[0].y, rx, ry, th;
+      if (SPLINE_DEGREE(first) == CIRCLETYPE) {
+        rx = ry = first.v[1].x;
+        th = 0.0;
       } else {
-        fprintf(file, "C%g %g %g %g %g %g", CONTROL1(s).x, height - CONTROL1(s).y, CONTROL2(s).x,
-                height - CONTROL2(s).y, END_POINT(s).x, height - END_POINT(s).y);
+        rx = first.v[1].x;
+        ry = first.v[1].y;
+        th = first.v[2].x;
       }
+      double ct = cos(th), st = sin(th);
+      double sx = cx + rx * ct, sy = cy + rx * st; /* phi = 0  */
+      double ax = cx - rx * ct, ay = cy - rx * st; /* phi = pi */
+      double rot = fabs(th) < 1e-9 ? 0.0 : -th * 180.0 / G_PI;
+      int sweep = list.clockwise ? 0 : 1;
+      fprintf(file, "M%g %g", sx, height - sy);
+      fprintf(file, "A%g %g %g 0 %d %g %g", rx, ry, rot, sweep, ax, height - ay);
+      fprintf(file, "A%g %g %g 0 %d %g %g", rx, ry, rot, sweep, sx, height - sy);
       last_color = list.color;
+    } else {
+      fprintf(file, "M%g %g", START_POINT(first).x, height - START_POINT(first).y);
+      for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
+        spline_type s = SPLINE_LIST_ELT(list, this_spline);
+
+        if (SPLINE_DEGREE(s) == LINEARTYPE) {
+          fprintf(file, "L%g %g", END_POINT(s).x, height - END_POINT(s).y);
+        } else {
+          fprintf(file, "C%g %g %g %g %g %g", CONTROL1(s).x, height - CONTROL1(s).y, CONTROL2(s).x,
+                  height - CONTROL2(s).y, END_POINT(s).x, height - END_POINT(s).y);
+        }
+        last_color = list.color;
+      }
     }
     /* A closed centerline, such as a ring, ends where it starts.  Close
        it, so that the stroke joins there rather than ending in two caps

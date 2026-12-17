@@ -22,6 +22,7 @@
 
 #include "fit.h"
 #include "spline.h"
+#include "arc.h"
 
 #include "input.h"
 
@@ -637,8 +638,19 @@ static int write_splines(at_spline_writer *writer, FILE *writeto, gchar *file_na
      locale changed.  */
   g_autofree gchar *saved_locale = g_strdup(setlocale(LC_NUMERIC, NULL));
   setlocale(LC_NUMERIC, "C");
-  status = (*writer->func)(writeto, file_name, llx, lly, urx, ury, opts, *splines, msg_func,
-                           msg_data, writer->data);
+  /* A writer that cannot read an arc spline (every one but SVG) is handed a
+     copy with each arc flattened to cubic Beziers, so it sees only the
+     shapes it understands (issue #349).  The copy shares gradients with the
+     original and is freed with free_flattened_arcs(). */
+  if (!writer->handles_arcs && spline_list_array_has_arcs(*splines)) {
+    at_splines_type flat = flatten_arcs(*splines);
+    status = (*writer->func)(writeto, file_name, llx, lly, urx, ury, opts, flat, msg_func, msg_data,
+                             writer->data);
+    free_flattened_arcs(&flat);
+  } else {
+    status = (*writer->func)(writeto, file_name, llx, lly, urx, ury, opts, *splines, msg_func,
+                             msg_data, writer->data);
+  }
   if (saved_locale)
     setlocale(LC_NUMERIC, saved_locale);
 
