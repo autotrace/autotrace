@@ -33,7 +33,7 @@ on:
 jobs:
   test_windows:
     runs-on: windows-latest
-    name: Build and test on Windows (MSYS2/MinGW64)
+    name: Build and test on Windows (MSYS2/UCRT64)
 
     steps:
       - uses: actions/checkout@v7
@@ -41,18 +41,18 @@ jobs:
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             base-devel
             git
-            mingw-w64-x86_64-autotools
-            mingw-w64-x86_64-gettext-tools
-            mingw-w64-x86_64-glib2
-            mingw-w64-x86_64-imagemagick
-            mingw-w64-x86_64-libpng
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-autotools
+            mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-imagemagick
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-toolchain
             procps-ng
 
       - name: Build AutoTrace
