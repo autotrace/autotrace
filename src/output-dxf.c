@@ -527,6 +527,111 @@ static void out_splines(FILE *dxf_file, spline_list_array_type shape)
 }
 
 /******************************************************************************
+ * This function outputs one R13 (AC1012) SPLINE entity per traced contour,
+ * storing the cubic Bézier control points exactly instead of flattening them
+ * to a POLYLINE of straight segments.
+ *
+ * A chain of cubic Bézier segments that share endpoints is a single degree-3
+ * B-spline: its control points are the first segment's four points followed
+ * by three more for each further segment (that segment's two handles and its
+ * endpoint; its start point is the previous endpoint), and its clamped knot
+ * vector repeats every interior breakpoint with multiplicity 3, so the joins
+ * are only C0-continuous, exactly as independent Béziers meet.  A straight
+ * (LINEARTYPE) segment is written as a degree-elevated cubic whose two
+ * handles lie on the line at its thirds, which traces the same straight line,
+ * so every segment contributes exactly three control points.
+ */
+static void out_splines_r13(FILE *dxf_file, spline_list_array_type shape)
+{
+  unsigned this_list;
+  at_color last_color = {0, 0, 0};
+  char layerstr[10] = "C1";
+  gboolean layer_set = FALSE;
+
+  for (this_list = 0; this_list < SPLINE_LIST_ARRAY_LENGTH(shape); this_list++) {
+    spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
+    unsigned n_seg = SPLINE_LIST_LENGTH(list);
+    at_color curr_color =
+        (list.clockwise && shape.background_color != NULL) ? *(shape.background_color) : list.color;
+    unsigned ncp, nknots, i;
+    spline_type first;
+
+    if (n_seg == 0)
+      continue;
+
+    /* Set the layer on the first contour actually emitted, and on every colour
+       change thereafter.  Keying off layer_set rather than this_list == 0 keeps
+       it correct when leading contours are empty and skipped: otherwise the
+       first emitted contour, if its colour happened to equal the zero-
+       initialised last_color (black), would be left on the default C1 layer.  */
+    if (!layer_set || !at_color_equal(&curr_color, &last_color)) {
+      int idx = GetIndexByRGBValue(curr_color.r, curr_color.g, curr_color.b);
+      g_snprintf(layerstr, sizeof(layerstr), "C%d", idx);
+      last_color = curr_color;
+      layer_set = TRUE;
+    }
+
+    first = SPLINE_LIST_ELT(list, 0);
+    ncp = 1 + 3 * n_seg;
+    nknots = ncp + 4; /* degree 3: knots = control points + degree + 1 */
+
+    /* Group-70 flags: 8 = planar; 1 = closed.  A filled outline is a closed
+       contour (its last control point repeats the first), so flag it closed
+       for readers whose boundary/region operations test that bit; an open
+       centerline stroke is left unflagged.  The knot vector stays clamped
+       either way (the seam is only C0-continuous, as the trace found it), so
+       this marks closure without claiming periodicity.  */
+    int flags = 8 | (list.open ? 0 : 1);
+
+    /* The layer (group 8) is a common entity property, so it belongs to the
+       AcDbEntity subclass: emit the 100/AcDbEntity marker before it.  A strict
+       R13 reader delimits entity data by these subclass markers and ignores a
+       group 8 that precedes AcDbEntity, importing the SPLINE on layer 0 and
+       losing the per-colour layer.  */
+    fprintf(dxf_file, "  0\nSPLINE\n100\nAcDbEntity\n  8\n%s\n", layerstr);
+    fprintf(dxf_file, "100\nAcDbSpline\n");
+    fprintf(dxf_file, " 70\n%6d\n", flags);  /* 8 = planar, +1 = closed */
+    fprintf(dxf_file, " 71\n     3\n");      /* degree */
+    fprintf(dxf_file, " 72\n%6u\n", nknots); /* number of knots */
+    fprintf(dxf_file, " 73\n%6u\n", ncp);    /* number of control points */
+    fprintf(dxf_file, " 74\n     0\n");      /* number of fit points */
+
+    /* Clamped knot vector: 0 (×4), then i (×3) for 0<i<n_seg, then n_seg (×4). */
+    fprintf(dxf_file, " 40\n%f\n 40\n%f\n 40\n%f\n 40\n%f\n", 0.0, 0.0, 0.0, 0.0);
+    for (i = 1; i < n_seg; i++)
+      fprintf(dxf_file, " 40\n%f\n 40\n%f\n 40\n%f\n", (double)i, (double)i, (double)i);
+    fprintf(dxf_file, " 40\n%f\n 40\n%f\n 40\n%f\n 40\n%f\n", (double)n_seg, (double)n_seg,
+            (double)n_seg, (double)n_seg);
+
+    /* First control point: the contour's start. */
+    fprintf(dxf_file, " 10\n%f\n 20\n%f\n 30\n%f\n", (double)START_POINT(first).x,
+            (double)START_POINT(first).y, 0.0);
+
+    for (i = 0; i < n_seg; i++) {
+      spline_type s = SPLINE_LIST_ELT(list, i);
+      double sx = START_POINT(s).x, sy = START_POINT(s).y;
+      double ex = END_POINT(s).x, ey = END_POINT(s).y;
+      double c1x, c1y, c2x, c2y;
+
+      if (SPLINE_DEGREE(s) == LINEARTYPE) {
+        c1x = sx + (ex - sx) / 3.0;
+        c1y = sy + (ey - sy) / 3.0;
+        c2x = sx + 2.0 * (ex - sx) / 3.0;
+        c2y = sy + 2.0 * (ey - sy) / 3.0;
+      } else {
+        c1x = CONTROL1(s).x;
+        c1y = CONTROL1(s).y;
+        c2x = CONTROL2(s).x;
+        c2y = CONTROL2(s).y;
+      }
+      fprintf(dxf_file, " 10\n%f\n 20\n%f\n 30\n%f\n", c1x, c1y, 0.0);
+      fprintf(dxf_file, " 10\n%f\n 20\n%f\n 30\n%f\n", c2x, c2y, 0.0);
+      fprintf(dxf_file, " 10\n%f\n 20\n%f\n 30\n%f\n", ex, ey, 0.0);
+    }
+  }
+}
+
+/******************************************************************************
  * This function outputs a complete layer table for all 255 colors.
  */
 static void output_layer(FILE *dxf_file, spline_list_array_type shape)
@@ -599,6 +704,8 @@ int output_dxf12_writer(FILE *dxf_file, gchar *name, int llx, int lly, int urx, 
                         at_output_opts_type *opts, spline_list_array_type shape,
                         at_msg_func msg_func, gpointer msg_data, gpointer user_data)
 {
+  gboolean splines = opts != NULL && opts->dxf_splines;
+
   OUT_LINE("  0");
   OUT_LINE("SECTION");
   OUT_LINE("  2");
@@ -606,7 +713,9 @@ int output_dxf12_writer(FILE *dxf_file, gchar *name, int llx, int lly, int urx, 
   OUT_LINE("  9");
   OUT_LINE("$ACADVER");
   OUT_LINE("  1");
-  OUT_LINE("AC1009");
+  /* AC1009 is R12, whose POLYLINE is all it can hold; the SPLINE entity
+     needs R13 (AC1012).  */
+  OUT_LINE(splines ? "AC1012" : "AC1009");
   OUT_LINE("  9");
   OUT_LINE("$EXTMIN");
   OUT_LINE("  10");
@@ -633,7 +742,10 @@ int output_dxf12_writer(FILE *dxf_file, gchar *name, int llx, int lly, int urx, 
   OUT_LINE("  2");
   OUT_LINE("ENTITIES");
 
-  out_splines(dxf_file, shape);
+  if (splines)
+    out_splines_r13(dxf_file, shape);
+  else
+    out_splines(dxf_file, shape);
 
   OUT_LINE("  0");
   OUT_LINE("ENDSEC");

@@ -111,7 +111,8 @@ static int install_output_writers(void)
   at_output_add_handler("AI", "Adobe Illustrator", output_eps_writer);
   at_output_add_handler("CGM", "Computer Graphics Metafile", output_cgm_writer);
   at_output_add_handler("DR2D", "IFF DR2D format", output_dr2d_writer);
-  at_output_add_handler("DXF", "DXF format (without splines)", output_dxf12_writer);
+  at_output_add_handler("DXF", "DXF format (R12 polylines; -dxf-splines for R13 splines)",
+                        output_dxf12_writer);
   at_output_add_handler("EMF", "Enhanced Metafile format", output_emf_writer);
   at_output_add_handler("EPD", "EPD format", output_epd_writer);
   at_output_add_handler("EPS", "Encapsulated PostScript", output_eps_writer);

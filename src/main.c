@@ -322,7 +322,10 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     specks on white stay; for black-and-white images, use\n\
     -despeckle-tightness 0 -noise-removal 1.\n\n\
 -dpi <unsigned>: The dots per inch value in the input image, affects scaling\n\
-    of mif output image\n\n"
+    of mif output image\n\n\
+-dxf-splines: in DXF output, write each contour as one R13 SPLINE entity\n\
+    holding the cubic control points exactly, instead of the default R12\n\
+    polyline of flattened straight segments; other formats ignore it.\n\n"
 #define USAGE2                                                                                     \
   "\n\
 -error-threshold <real>: subdivide fitted curves that are off by\n\
@@ -423,6 +426,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"despeckle-level", 1, 0, 0},
                                   {"despeckle-tightness", 1, 0, 0},
                                   {"dpi", 1, 0, 0},
+                                  {"dxf-splines", 0, 0, 0},
                                   {"error-threshold", 1, 0, 0},
                                   {"filter-iterations", 1, 0, 0},
                                   {"gradients", 0, 0, 0},
@@ -540,6 +544,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("dpi"))
       output_opts->dpi = atou(optarg);
+
+    else if (ARGUMENT_IS("dxf-splines"))
+      output_opts->dxf_splines = TRUE;
 
     else if (ARGUMENT_IS("error-threshold"))
       fitting_opts->error_threshold = parse_real(optarg);

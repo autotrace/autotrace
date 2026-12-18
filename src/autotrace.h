@@ -306,6 +306,12 @@ struct _at_output_opts_type {
      writers ignore it.  FALSE as set by at_output_opts_new(), so the
      default .pdf output is unchanged.  */
   gboolean compress;
+  /* DXF output: write each traced contour as one R13+ SPLINE entity that
+     stores the cubic Bézier control points exactly, instead of the R12
+     (AC1009) POLYLINE of flattened straight segments.  Other writers
+     ignore it.  FALSE as set by at_output_opts_new(), so the default .dxf
+     output is unchanged.  */
+  gboolean dxf_splines;
 };
 
 struct _at_bitmap {
