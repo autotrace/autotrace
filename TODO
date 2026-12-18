@@ -10,7 +10,8 @@ Tracing:
 - Images have to fit completely into memory.
 
 Output:
-- More formats: WMF, CDR, CMX, compressed PDF and SVG, DXF with splines.
+- More formats: CDR, CMX (CorelDRAW's proprietary formats, which import SVG
+  and PDF anyway, so probably not worth it).
 
 Library and its clients:
 - A maintained graphical front end (frontline is inactive).

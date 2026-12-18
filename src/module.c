@@ -53,6 +53,7 @@ int install_input_magick_readers(void)
 #include "output-pdf.h"
 #include "output-cgm.h"
 #include "output-dr2d.h"
+#include "output-wmf.h"
 #if HAVE_LIBPSTOEDIT
 #include "output-pstoedit.h"
 #else
@@ -143,6 +144,8 @@ static int install_output_writers(void)
   }
   at_output_add_handler_full("UGS", "Unicode glyph source", output_ugs_writer, 0, &glyph_metrics,
                              NULL);
+  at_output_add_handler("WMF", "Windows Metafile format (16-bit; curves flattened)",
+                        output_wmf_writer);
 
   return install_output_pstoedit_writers();
 }
