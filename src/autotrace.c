@@ -193,6 +193,7 @@ at_output_opts_type *at_output_opts_new(void)
   opts->new_height = 0;
   opts->unit = AT_UNIT_PX;
   opts->compress = FALSE;
+  opts->dxf_splines = FALSE;
   return opts;
 }
 
