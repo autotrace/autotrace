@@ -88,6 +88,7 @@ output_src=src/output-eps.c src/output-eps.h \
 	   src/output-pov.c src/output-pov.h \
 	   src/output-plt.c src/output-plt.h \
 	   src/output-ild.c src/output-ild.h \
+	   src/output-wmf.c src/output-wmf.h \
 	   $(output_pstoedit_src)
 
 libautotrace_la_SOURCES =\

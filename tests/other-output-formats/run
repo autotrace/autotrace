@@ -31,7 +31,10 @@ TEXT_FORMATS="svg eps pdf epd er fig mif p2e pov sk ugs plt dxf"
 BINARY_FORMATS="emf cgm dr2d"
 # ILDA rasterises the splines itself with floating point arithmetic and its
 # bytes differ between platforms (seen on macOS), so no expected file for it.
-SMOKE_FORMATS="ild"
+# WMF has no curve record, so it flattens every Bézier with floating-point
+# arithmetic too (unlike DXF, which flattens in integer space), so its bytes
+# are likewise not bit-exact across platforms: smoke-test it only.
+SMOKE_FORMATS="ild wmf"
 INPUTS="testrect.pbm a.png"
 OPTS="-filter-iterations 0 -error-threshold 1"
 
