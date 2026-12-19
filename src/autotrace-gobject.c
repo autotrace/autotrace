@@ -12,6 +12,14 @@
    at_bitmap / at_spline_list_array_type objects behind a cast; these two macros
    name the conversion. */
 
+/* open_memstream() is POSIX.1-2008; under -std=c17 its declaration is hidden
+   unless we ask for the POSIX API before the first system header. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "config.h"
+
 #include "autotrace-gobject.h"
 
 #include <errno.h>
@@ -384,14 +392,49 @@ GBytes *autotrace_result_to_bytes(AutotraceResult *result, const gchar *format, 
     return NULL;
   }
 
+  gchar *name = g_strconcat("image.", format, NULL);
+
+#ifdef HAVE_OPEN_MEMSTREAM
+  /* Serialise straight to a growing memory buffer: no temporary file. */
+  char *buffer = NULL;
+  size_t size = 0;
+  FILE *fp = open_memstream(&buffer, &size);
+  if (fp == NULL) {
+    g_set_error(error, AT_ERROR, AT_ERROR_FAILED, "cannot open a memory stream: %s",
+                g_strerror(errno));
+    g_free(name);
+    return NULL;
+  }
+
+  gboolean ok =
+      at_splines_write_with_error(writer, fp, name, NULL, AT_SPLINES(result), NULL, NULL, error);
+  g_free(name);
+
+  /* open_memstream() updates buffer/size only when the stream is flushed, which
+     fclose() does; close it unconditionally so the stream never leaks. */
+  if (fclose(fp) != 0 && ok) {
+    g_set_error(error, AT_ERROR, AT_ERROR_FAILED, "cannot serialise the trace: %s",
+                g_strerror(errno));
+    ok = FALSE;
+  }
+  if (!ok) {
+    free(buffer);
+    return NULL;
+  }
+
+  GBytes *bytes = g_bytes_new(buffer, size);
+  free(buffer);
+  return bytes;
+#else
+  /* No open_memstream() (e.g. Windows): round-trip through a temporary file. */
   FILE *fp = tmpfile();
   if (fp == NULL) {
     g_set_error(error, AT_ERROR, AT_ERROR_FAILED, "cannot open a temporary file: %s",
                 g_strerror(errno));
+    g_free(name);
     return NULL;
   }
 
-  gchar *name = g_strconcat("image.", format, NULL);
   gboolean ok =
       at_splines_write_with_error(writer, fp, name, NULL, AT_SPLINES(result), NULL, NULL, error);
   g_free(name);
@@ -423,6 +466,7 @@ GBytes *autotrace_result_to_bytes(AutotraceResult *result, const gchar *format, 
     return NULL;
   }
   return g_bytes_new_take(buffer, (gsize)len);
+#endif
 }
 
 /* --- Tracing ------------------------------------------------------------- */
