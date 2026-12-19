@@ -105,6 +105,8 @@ libautotrace_la_SOURCES =\
 		src/median.c \
 		src/cdt.c \
 		src/cdt.h \
+		src/chordal-axis.c \
+		src/chordal-axis.h \
 		src/thin-image.c \
 		src/logreport.c \
 		src/filename.c \
@@ -201,10 +203,13 @@ ACLOCAL_AMFLAGS = -I m4
 # $(bin_PROGRAMS).
 check_PROGRAMS = tests/helpers/read-missing tests/helpers/log-level \
 		 tests/helpers/inkscape-calls tests/helpers/gerror \
-		 tests/helpers/cdt-test
+		 tests/helpers/cdt-test tests/helpers/chordal-axis-test
 tests_helpers_cdt_test_SOURCES = tests/helpers/cdt-test.c
 tests_helpers_cdt_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_cdt_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
+tests_helpers_chordal_axis_test_SOURCES = tests/helpers/chordal-axis-test.c
+tests_helpers_chordal_axis_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
+tests_helpers_chordal_axis_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_read_missing_SOURCES = tests/helpers/read-missing.c
 tests_helpers_read_missing_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_read_missing_LDADD = libautotrace.la $(GLIB2_LIBS)
@@ -224,7 +229,8 @@ dist-hook:
 	cd $(distdir)/tests/helpers && \
 	  rm -rf .deps .libs .dirstamp *.o read-missing read-missing.exe \
 	    log-level log-level.exe inkscape-calls inkscape-calls.exe \
-	    gerror gerror.exe cdt-test cdt-test.exe
+	    gerror gerror.exe cdt-test cdt-test.exe \
+	    chordal-axis-test chordal-axis-test.exe
 
 check-local:
 	AUTOTRACE="$(abs_builddir)/$(bin_PROGRAMS)" $(srcdir)/tests/runtests.sh

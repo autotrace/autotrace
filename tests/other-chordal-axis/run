@@ -1,0 +1,29 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Unit test for the chordal axis (src/chordal-axis.c), the second step of the
+# Chordal Axis Transform centerline planned in issue #350 (the first is
+# src/cdt.c, tested by other-cdt).  The helper is built by "make check" next
+# to the autotrace program; it triangulates a few generated shapes, builds the
+# axis and checks that every axis point stays inside the shape and that the
+# branch/loop topology is what the shape calls for.  It needs no input files.
+
+. "`dirname "$0"`/../functions"
+
+helper=`dirname "\`get_autotrace\`"`/tests/helpers/chordal-axis-test
+test -x "$helper" || test -x "$helper.exe" || skip "helper program not built"
+
+DIR=$1
+
+"$helper" > $DIR/out.log 2>&1
+RESULT=$?
+
+if [ $RESULT -eq 0 ]; then
+    rm -f $DIR/out.log
+    ok
+else
+    fail "`cat $DIR/out.log | tr '\n' ' '`"
+fi
