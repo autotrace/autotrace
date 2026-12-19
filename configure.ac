@@ -41,6 +41,16 @@ AC_SUBST(LT_CURRENT)
 AC_SUBST(LT_REVISION)
 AC_SUBST(LT_AGE)
 dnl AC_SUBST(LT_CURRENT_MINUS_AGE)
+
+dnl The GObject-Introspection namespace version is tied to the library's
+dnl soname major (LT_CURRENT - LT_AGE): it changes exactly when the ABI breaks
+dnl incompatibly and the soname bumps, which is when parallel-installable, newly
+dnl versioned bindings are wanted.  Derived here so there is nothing to bump by
+dnl hand -- the release commit that raises LT_CURRENT moves it on its own.
+AUTOTRACE_SONAME_MAJOR=`expr $LT_CURRENT - $LT_AGE`
+AUTOTRACE_API_VERSION=$AUTOTRACE_SONAME_MAJOR.0
+AC_SUBST(AUTOTRACE_API_VERSION)
+
 AC_PROG_CC
 LT_INIT
 
@@ -252,6 +262,31 @@ else
    dnl the 2.72 floor, so the minimum stays honest.
    GLIB2_CFLAGS="$GLIB2_CFLAGS -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_72 -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_72"
 fi
+
+dnl GIO (part of the GLib stack, so always present when glib-2.0 is) backs the
+dnl GObject API's GFile and GCancellable.  It is linked into libautotrace only
+dnl when that API is built, i.e. under HAVE_INTROSPECTION (see Makefile.am).
+PKG_CHECK_MODULES(GIO, gio-2.0 >= 2.72)
+
+dnl --- GObject-Introspection (optional) ------------------------------------
+dnl Build Autotrace-@VERSION@.typelib so libautotrace can be driven through
+dnl GObject-Introspection from Python, JavaScript or Vala -- for example a
+dnl GIMP 3 plug-in that calls the library directly instead of spawning the
+dnl autotrace program.  It needs g-ir-scanner (gobject-introspection-devel);
+dnl without it, or with --disable-introspection, the library builds unchanged.
+dnl GOBJECT_INTROSPECTION_CHECK comes from introspection.m4, shipped by
+dnl gobject-introspection's development package.  Guard it so autoreconf still
+dnl works where that package is absent: there, HAVE_INTROSPECTION is simply
+dnl false and the library builds without the bindings.
+m4_ifdef([GOBJECT_INTROSPECTION_CHECK], [GOBJECT_INTROSPECTION_CHECK([1.54.0])],
+         [AM_CONDITIONAL([HAVE_INTROSPECTION], [false])])
+
+dnl When the GObject API is built, its installed header pulls in gio-2.0 and the
+dnl library references GIO, so a consumer (above all one linking statically)
+dnl needs gio-2.0 from autotrace.pc.  Export it only then.
+AS_IF([test "x$found_introspection" = xyes],
+      [AUTOTRACE_PC_GIO_REQUIRES=", gio-2.0 >= 2.72"], [AUTOTRACE_PC_GIO_REQUIRES=""])
+AC_SUBST([AUTOTRACE_PC_GIO_REQUIRES])
 
 dnl po/Makefile.in FIXME FIXME FIXME
 AC_CONFIG_FILES([po/Makefile.in Makefile autotrace.pc])
