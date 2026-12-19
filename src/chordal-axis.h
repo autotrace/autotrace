@@ -34,8 +34,15 @@ typedef struct _ca_axis ca_axis;
    tip at the triangle's apex vertex and meeting at a junction triangle's
    centroid.  The result is a set of polylines (branches): an open one runs
    between two tips/junctions, a closed one traces a loop (a ring-shaped
-   domain).  Returns NULL if M is NULL or has no inside triangles. */
-ca_axis *ca_build(const cdt_mesh *m);
+   domain).  Returns NULL if M is NULL or has no inside triangles.
+
+   PRUNE_LEN removes the short spur branches a blunt (e.g. rectangular) stroke
+   end leaves running out to each corner: a leaf branch (one ending at a tip)
+   whose far end is a junction and whose length is below PRUNE_LEN is dropped,
+   repeatedly, so the two corner spurs of a flat end go and the main axis runs
+   to the end.  A long branch, and an isolated branch between two tips, are
+   kept.  Pass 0 for no pruning.  A good value is the stroke's mean thickness. */
+ca_axis *ca_build(const cdt_mesh *m, double prune_len);
 
 void ca_free(ca_axis *a);
 

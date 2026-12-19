@@ -170,7 +170,7 @@ static void test_bar(void)
   cdt_mesh *m = poly_cdt(p);
   CHECK(m != NULL, "bar: cdt_build failed");
   if (m) {
-    ca_axis *a = ca_build(m);
+    ca_axis *a = ca_build(m, 0.0);
     CHECK(a && ca_npaths(a) > 0, "bar: no axis");
     if (a) {
       check_inside(m, a, "bar");
@@ -199,6 +199,47 @@ static void test_bar(void)
   poly_free(p);
 }
 
+/* Pruning drops the short corner spurs a blunt end leaves, so a plain bar
+   collapses to its single centred spine. */
+static void test_prune(void)
+{
+  poly *p = poly_new();
+  loop_begin(p);
+  loop_edge(p, 0, 0, 1000, 0, 20);
+  loop_edge(p, 1000, 0, 1000, 100, 2);
+  loop_edge(p, 1000, 100, 0, 100, 20);
+  loop_edge(p, 0, 100, 0, 0, 2);
+  loop_end(p);
+  cdt_mesh *m = poly_cdt(p);
+  CHECK(m != NULL, "prune: cdt_build failed");
+  if (m) {
+    ca_axis *a0 = ca_build(m, 0.0); /* unpruned: spine plus corner spurs */
+    int n0 = a0 ? ca_npaths(a0) : 0;
+    ca_free(a0);
+    /* the bar is 100 across, so its corner spurs are well under this */
+    ca_axis *a = ca_build(m, 90.0);
+    CHECK(a && ca_npaths(a) > 0, "prune: no axis");
+    if (a) {
+      check_inside(m, a, "prune");
+      CHECK(ca_npaths(a) < n0, "prune: no spur removed (%d paths, was %d)", ca_npaths(a), n0);
+      double minx = 1e18, maxx = -1e18, miny = 1e18, maxy = -1e18;
+      for (int i = 0; i < ca_npaths(a); i++)
+        for (int j = 0; j < ca_path_len(a, i); j++) {
+          ca_pt q = ca_path_point(a, i, j);
+          minx = MIN(minx, q.x);
+          maxx = MAX(maxx, q.x);
+          miny = MIN(miny, q.y);
+          maxy = MAX(maxy, q.y);
+        }
+      CHECK(maxx - minx > 800, "prune: spine too short (%.0f)", maxx - minx);
+      CHECK(miny > 20 && maxy < 80, "prune: axis not centered (y %.0f..%.0f)", miny, maxy);
+    }
+    ca_free(a);
+    cdt_free(m);
+  }
+  poly_free(p);
+}
+
 static void test_plus(void)
 {
   poly *p = poly_new();
@@ -215,7 +256,7 @@ static void test_plus(void)
   cdt_mesh *m = poly_cdt(p);
   CHECK(m != NULL, "plus: cdt_build failed");
   if (m) {
-    ca_axis *ax = ca_build(m);
+    ca_axis *ax = ca_build(m, 0.0);
     CHECK(ax && ca_npaths(ax) >= 4, "plus: expected >= 4 branches, got %d", ax ? ca_npaths(ax) : 0);
     if (ax) {
       check_inside(m, ax, "plus");
@@ -253,7 +294,7 @@ static void test_ring(void)
   cdt_mesh *m = poly_cdt(p);
   CHECK(m != NULL, "ring: cdt_build failed");
   if (m) {
-    ca_axis *a = ca_build(m);
+    ca_axis *a = ca_build(m, 0.0);
     CHECK(a != NULL, "ring: no axis");
     if (a) {
       check_inside(m, a, "ring");
@@ -281,7 +322,7 @@ static void test_ring(void)
 
 static void test_degenerate(void)
 {
-  CHECK(ca_build(NULL) == NULL, "ca_build(NULL) should be NULL");
+  CHECK(ca_build(NULL, 0.0) == NULL, "ca_build(NULL, 0.0) should be NULL");
 
   /* a lone triangle has no chord, hence no axis branch */
   cdt_pt pts[] = {{0, 0}, {100, 0}, {50, 100}};
@@ -289,7 +330,7 @@ static void test_degenerate(void)
   cdt_mesh *m = cdt_build(pts, 3, sa, sb, 3);
   CHECK(m != NULL, "triangle: cdt_build failed");
   if (m) {
-    ca_axis *a = ca_build(m);
+    ca_axis *a = ca_build(m, 0.0);
     CHECK(a != NULL && ca_npaths(a) == 0, "triangle: expected an empty axis");
     ca_free(a);
     cdt_free(m);
@@ -299,6 +340,7 @@ static void test_degenerate(void)
 int main(void)
 {
   test_bar();
+  test_prune();
   test_plus();
   test_ring();
   test_degenerate();
