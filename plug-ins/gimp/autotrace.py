@@ -121,8 +121,30 @@ def trace(procedure, run_mode, image, drawables, config, data):
         if render_layer:
             stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg))
             pixbuf = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, width, height, False, None)
-            rendered = Gimp.Layer.new_from_pixbuf(image, _("AutoTrace"), pixbuf,
-                                                  100.0, Gimp.LayerMode.NORMAL, 0.0, 1.0)
+            base_type = image.get_base_type()
+            if base_type == Gimp.ImageBaseType.RGB:
+                rendered = Gimp.Layer.new_from_pixbuf(image, _("AutoTrace"), pixbuf,
+                                                      100.0, Gimp.LayerMode.NORMAL, 0.0, 1.0)
+            else:
+                # Gimp.Layer.new_from_pixbuf accepts only RGB images, so for a
+                # grey or indexed image build a layer in the image's own mode
+                # and copy the rasterised pixels through GEGL, which converts
+                # the RGBA data to grey or to the image's colour map.
+                layer_type = (Gimp.ImageType.GRAYA_IMAGE
+                              if base_type == Gimp.ImageBaseType.GRAY
+                              else Gimp.ImageType.INDEXEDA_IMAGE)
+                rendered = Gimp.Layer.new(image, _("AutoTrace"), width, height,
+                                          layer_type, 100.0, Gimp.LayerMode.NORMAL)
+                if not pixbuf.get_has_alpha():
+                    pixbuf = pixbuf.add_alpha(False, 0, 0, 0)
+                stride = pixbuf.get_rowstride()
+                raw = pixbuf.get_pixels()
+                row = width * 4
+                packed = b"".join(raw[y * stride:y * stride + row] for y in range(height))
+                buffer = rendered.get_buffer()
+                buffer.set(Gegl.Rectangle.new(0, 0, width, height), "R'G'B'A u8", packed)
+                buffer.flush()
+                rendered.update(0, 0, width, height)
             image.insert_layer(rendered, None, -1)
 
         Gimp.displays_flush()
