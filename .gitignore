@@ -106,6 +106,8 @@ tests/helpers/gerror
 tests/helpers/gerror.exe
 tests/helpers/cdt-test
 tests/helpers/cdt-test.exe
+tests/helpers/chordal-axis-test
+tests/helpers/chordal-axis-test.exe
 stamp-*
 
 # Recorded output of the golden-file test, regardless of extension
