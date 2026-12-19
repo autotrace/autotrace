@@ -26,12 +26,15 @@ platform where libautotrace and its typelib are installed.
 ## Installing
 
 GIMP loads a plug-in from its own subdirectory, named like the script, under a
-plug-in search path. For the current user:
+plug-in search path. The per-user path is versioned by GIMP's release series —
+`~/.config/GIMP/3.0/plug-ins` on GIMP 3.0, `~/.config/GIMP/3.2/plug-ins` on
+3.2, and so on. The exact directory is listed in GIMP under **Edit ▸
+Preferences ▸ Folders ▸ Plug-ins**. For GIMP 3.2:
 
 ```sh
-mkdir -p ~/.config/GIMP/3.0/plug-ins/autotrace
-cp autotrace.py ~/.config/GIMP/3.0/plug-ins/autotrace/
-chmod +x ~/.config/GIMP/3.0/plug-ins/autotrace/autotrace.py
+mkdir -p ~/.config/GIMP/3.2/plug-ins/autotrace
+cp autotrace.py ~/.config/GIMP/3.2/plug-ins/autotrace/
+chmod +x ~/.config/GIMP/3.2/plug-ins/autotrace/autotrace.py
 ```
 
 GIMP's Python must be able to import the `Autotrace` typelib. If libautotrace
