@@ -212,6 +212,14 @@ struct _at_fitting_opts_type {
   N_("centerline: trace a character's centerline, rather than its outline. ")
   gboolean centerline;
 
+#define at_doc__centerline_clean                                                                   \
+  N_("centerline-clean: for a centerline trace, snap anti-aliased edge pixels "                    \
+     "to the nearer flat colour first (as snap-antialiasing does), so an "                         \
+     "anti-aliased or multi-colour image gives one centreline per stroke "                         \
+     "instead of an extra line along every colour band; default doesn't.  "                        \
+     "Only affects centerline.")
+  gboolean centerline_clean;
+
 #define at_doc__preserve_width                                                                     \
   N_("preserve-width: whether to preserve linewith with centerline fitting; "                      \
      "default doesn't preserve.")

@@ -298,6 +298,11 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -background-color <hexadecimal>: the color of the background that should\n\
     be ignored, for example FFFFFF; default is no background color.\n\n\
 -centerline: trace a character's centerline, rather than its outline.\n\n\
+-centerline-clean: for a -centerline trace, snap anti-aliased edge pixels to\n\
+    the nearer flat colour first (as -snap-antialiasing does), so an\n\
+    anti-aliased or multi-colour image gives one centreline per stroke\n\
+    rather than an extra line along every colour band.  Only affects\n\
+    -centerline; default doesn't.\n\n\
 -charcode <unsigned>: code of character to load from GF font file.\n\n\
 -color-count <unsigned>: number of colors a color bitmap is reduced to,\n\
     it does not work on grayscale, allowed are 1..256;\n\
@@ -416,6 +421,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
   gboolean resize_unit_set = FALSE;
   struct option long_options[] = {{"background-color", 1, 0, 0},
                                   {"centerline", 0, 0, 0},
+                                  {"centerline-clean", 0, 0, 0},
                                   {"charcode", 1, 0, 0},
                                   {"color-count", 1, 0, 0},
                                   {"compress", 0, 0, 0},
@@ -518,6 +524,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("centerline"))
       fitting_opts->centerline = TRUE;
+
+    else if (ARGUMENT_IS("centerline-clean"))
+      fitting_opts->centerline_clean = TRUE;
 
     else if (ARGUMENT_IS("charcode")) {
       fitting_opts->charcode = strtoul(optarg, 0, 0);
