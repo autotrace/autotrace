@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.40.1\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-17 09:13+0100\n"
+"POT-Creation-Date: 2026-12-19 01:57+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -164,6 +164,14 @@ msgstr ""
 
 #: src/autotrace.h
 msgid "centerline: trace a character's centerline, rather than its outline. "
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"centerline-clean: for a centerline trace, snap anti-aliased edge pixels to "
+"the nearer flat colour first (as snap-antialiasing does), so an anti-aliased "
+"or multi-colour image gives one centreline per stroke instead of an extra "
+"line along every colour band; default doesn't.  Only affects centerline."
 msgstr ""
 
 #: src/autotrace.h

@@ -489,8 +489,13 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     }
   }
 
-  /* Before despeckling, so that what remains of an edge is one colour.  */
-  if (opts->snap_antialiasing) {
+  /* Snap for an explicit -snap-antialiasing, and also for a -centerline trace
+     told to clean its input (-centerline-clean).  A centerline is traced per
+     colour region, so collapsing an anti-aliased edge band into one flat
+     colour here is what turns an anti-aliased stroke into a single centreline
+     rather than an extra line along every band (issue #350).  Before
+     despeckling, so that what remains of an edge is one colour.  */
+  if (opts->snap_antialiasing || (opts->centerline && opts->centerline_clean)) {
     if (!snap_antialiased(bitmap, notify_progress ? snap_progress : NULL, &client, ask_cancel,
                           &cancel, NULL)) {
       g_free(subpixel_cov);
@@ -547,7 +552,11 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      those bands; when the caller asked for none, warn once and point at the
      options that do it.  The warning only hints -- a genuinely multi-colour
      drawing centerlined on purpose trips neither branch, having few colours,
-     and setting either option silences it. */
+     and setting either option silences it.  The count is taken after any
+     snapping above, so -centerline-clean silences it precisely when that
+     snapping brought the colours down to the threshold; an image still above
+     it afterwards (issue #350) gets the hint, now pointing only at
+     -color-count, since snapping has already been tried and was not enough. */
   if (opts->centerline && opts->color_count == 0 && !opts->snap_antialiasing) {
     unsigned int ncolours = count_colours_capped(bitmap, CENTERLINE_COLOUR_HINT, &cancel);
     if (cancel.cancelled) {
@@ -556,11 +565,16 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     }
     if (ncolours > CENTERLINE_COLOUR_HINT) {
       gchar *msg =
-          g_strdup_printf("-centerline traces each colour region separately, and this image "
-                          "has more than %d colours, so anti-aliased edges become extra "
-                          "lines; use -color-count 2 or -snap-antialiasing to trace a single "
-                          "centreline",
-                          CENTERLINE_COLOUR_HINT);
+          opts->centerline_clean
+              ? g_strdup_printf("-centerline-clean still leaves this image with more than %d "
+                                "colours, so each colour region is traced separately; use "
+                                "-color-count 2 to trace a single centreline",
+                                CENTERLINE_COLOUR_HINT)
+              : g_strdup_printf("-centerline traces each colour region separately, and this image "
+                                "has more than %d colours, so anti-aliased edges become extra "
+                                "lines; use -color-count 2 or -snap-antialiasing to trace a single "
+                                "centreline",
+                                CENTERLINE_COLOUR_HINT);
       at_exception_warning(&exp, msg);
       g_free(msg);
     }
