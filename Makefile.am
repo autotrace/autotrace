@@ -31,6 +31,8 @@ EXTRA_DIST=$(man_MANS) \
 	   src/input-magick.h \
 	   src/input-png.c \
 	   src/input-png.h \
+	   src/autotrace-gobject.c \
+	   src/autotrace-gobject.h \
 	   src/output-pstoedit.c \
 	   src/output-pstoedit.h
 
@@ -236,3 +238,66 @@ dist-hook:
 
 check-local:
 	AUTOTRACE="$(abs_builddir)/$(bin_PROGRAMS)" $(srcdir)/tests/runtests.sh
+
+# --- GObject-Introspection API (optional) ----------------------------------
+# A GObject-Introspection-friendly API over libautotrace (issue #355): a GIMP 3
+# plug-in, or any Python/JavaScript/Vala client, can trace in-process instead of
+# spawning the autotrace program.  It is a thin wrapper (src/autotrace-gobject.c)
+# over the classic at_* engine, exposing Autotrace* GObject/GBoxed types and
+# GBytes/GFile/GCancellable/GError.  Built only when configure found g-ir-scanner
+# (GOBJECT_INTROSPECTION_CHECK); without it, or with --disable-introspection, the
+# library and its dependencies build exactly as before.
+if HAVE_INTROSPECTION
+libautotrace_la_SOURCES += src/autotrace-gobject.c
+autotraceinclude_HEADERS += src/autotrace-gobject.h
+libautotrace_la_LIBADD += $(GIO_LIBS)
+AM_CPPFLAGS += $(GIO_CFLAGS)
+
+# The namespace version rides the soname major (AUTOTRACE_API_VERSION, derived
+# in configure.ac from LT_CURRENT - LT_AGE): "Autotrace-4.0" today, and it turns
+# into "5.0" on its own when the 0.50.0 release commit bumps the soname.  The
+# value lives only in that one derived variable, so there is no versioned
+# makefile variable to churn.  Custom rules (rather than Makefile.introspection)
+# keep the version out of the variable names.
+autotrace_gir = Autotrace-@AUTOTRACE_API_VERSION@.gir
+autotrace_typelib = Autotrace-@AUTOTRACE_API_VERSION@.typelib
+
+# The scanner runs in a throwaway subdirectory: g-ir-scanner implicitly adds the
+# current directory to the linker's search path, and the top build directory
+# holds an "autotrace" program (the libtool wrapper) that would shadow -lautotrace
+# and break the link.  From an empty subdir there is no such file, so --library=
+# autotrace resolves to libautotrace and the scanner records the right soname
+# (libautotrace.so.4) in the .gir.  Everything else is referenced by absolute
+# path; the temp dir is removed whether the scan succeeds or fails.
+$(autotrace_gir): libautotrace.la src/autotrace-gobject.h src/autotrace-gobject.c Makefile
+	$(AM_V_GEN)d=`mktemp -d "$(abs_top_builddir)/gir-scan.XXXXXX"` \
+	&& ( cd "$$d" && $(INTROSPECTION_SCANNER) \
+		--namespace=Autotrace \
+		--nsversion=@AUTOTRACE_API_VERSION@ \
+		--identifier-prefix=Autotrace \
+		--symbol-prefix=autotrace \
+		--warn-all \
+		--include=GObject-2.0 \
+		--include=Gio-2.0 \
+		--no-libtool \
+		--library=autotrace \
+		--library-path=$(abs_top_builddir)/.libs \
+		--c-include="autotrace/autotrace-gobject.h" \
+		--pkg-export=autotrace \
+		--output=$(abs_top_builddir)/$@ \
+		$(GLIB2_CFLAGS) $(GIO_CFLAGS) -I$(abs_top_builddir) -I$(abs_top_srcdir)/src \
+		$(abs_top_srcdir)/src/autotrace-gobject.h \
+		$(abs_top_srcdir)/src/autotrace-gobject.c ) ; \
+	st=$$?; rm -rf "$$d"; exit $$st
+
+$(autotrace_typelib): $(autotrace_gir)
+	$(AM_V_GEN) $(INTROSPECTION_COMPILER) --includedir=. $< -o $@
+
+girdir = $(datadir)/gir-1.0
+gir_DATA = $(autotrace_gir)
+typelibdir = $(libdir)/girepository-1.0
+typelib_DATA = $(autotrace_typelib)
+
+all-local: $(autotrace_typelib)
+CLEANFILES = $(autotrace_gir) $(autotrace_typelib)
+endif

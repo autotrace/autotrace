@@ -110,5 +110,11 @@ tests/helpers/chordal-axis-test
 tests/helpers/chordal-axis-test.exe
 stamp-*
 
+# Generated GObject-Introspection artifacts (--enable-introspection)
+*.gir
+*.typelib
+# Throwaway dir the g-ir-scanner rule runs in (normally self-removed)
+gir-scan.*
+
 # Recorded output of the golden-file test, regardless of extension
 !tests/other-output-formats/expected/*
