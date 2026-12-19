@@ -21,6 +21,7 @@ SUBDIRS = po
 man_MANS = autotrace.1
 EXTRA_DIST=$(man_MANS) \
 	   tests \
+	   plug-ins \
 	   INSTALL_OSX.md \
 	   README.md \
 	   TODO \
