@@ -494,6 +494,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.smoothness = (gfloat)0.0;
   fitting_opts.centerline = FALSE;
   fitting_opts.centerline_clean = FALSE;
+  fitting_opts.centerline_method = AT_CENTERLINE_ROSENFELD;
   fitting_opts.preserve_width = FALSE;
   fitting_opts.width_weight_factor = 6.0;
   fitting_opts.snap_antialiasing = FALSE;
@@ -610,11 +611,13 @@ spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list
     job.fits[this_list] = NULL;
     curve_list_splines.clockwise = curves.clockwise;
 
-    /* Centerline curves run through pixel indices, but a pixel's centre is
-       half a pixel further on both axes (issue #366).  Outline curves run
-       along pixel edges and are already in place.  Shifting all four
-       control points shifts each Bezier curve exactly.  */
-    if (fitting_opts->centerline) {
+    /* Rosenfeld centerline curves run through pixel indices, but a pixel's
+       centre is half a pixel further on both axes (issue #366).  Outline curves
+       run along pixel edges and are already in place.  So does the CAT axis,
+       which is built from the edge-coordinate outline, so it must not get this
+       shift.  Shifting all four control points shifts each Bezier curve
+       exactly.  */
+    if (fitting_opts->centerline && fitting_opts->centerline_method != AT_CENTERLINE_CAT) {
       unsigned this_spline;
 
       for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(curve_list_splines); this_spline++) {

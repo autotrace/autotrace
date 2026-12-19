@@ -53,6 +53,16 @@ enum _at_msg_type {
   AT_MSG_WARNING,
 };
 
+/* How a -centerline trace reduces each stroke to a path.
+   AT_CENTERLINE_ROSENFELD, the default, thins the pixels in place (the
+   historical behaviour).  AT_CENTERLINE_CAT builds a chordal axis from a
+   constrained Delaunay triangulation of the outline, which stays clean where
+   several strokes meet (issue #350).  New methods are added at the end.  */
+enum _at_centerline_method {
+  AT_CENTERLINE_ROSENFELD = 0,
+  AT_CENTERLINE_CAT,
+};
+
 typedef struct _at_fitting_opts_type at_fitting_opts_type;
 typedef struct _at_input_opts_type at_input_opts_type;
 typedef struct _at_output_opts_type at_output_opts_type;
@@ -63,6 +73,7 @@ typedef struct _at_spline_list_type at_spline_list_type;
 typedef struct _at_spline_list_array_type at_spline_list_array_type;
 #define at_splines_type at_spline_list_array_type
 typedef enum _at_msg_type at_msg_type;
+typedef enum _at_centerline_method at_centerline_method;
 typedef struct _at_gradient_stop at_gradient_stop;
 typedef struct _at_gradient at_gradient;
 
@@ -271,6 +282,18 @@ struct _at_fitting_opts_type {
      "ellipse with a single exact arc, for cleaner technical drawings, logos "                     \
      "and CNC/laser art; default doesn't.")
   gboolean recognize_arcs;
+
+/* Appended at the end of the struct so no earlier member's offset shifts: this
+   is a 0.50.0 interface addition (see AGENTS.md "Versioning and releases"), and
+   the soname bumps to libautotrace.so.5 in that release commit, not here. */
+#define at_doc__centerline_method                                                                  \
+  N_("centerline-method <rosenfeld|cat>: how a -centerline trace reduces each "                    \
+     "stroke to a path: `rosenfeld' (the default) thins the pixels in place; "                     \
+     "`cat' builds a chordal axis from a triangulation of the outline, which "                     \
+     "stays clean where several strokes meet.  `cat' wants a clean outline: on "                   \
+     "anti-aliased art combine it with -centerline-clean, or its fringe can add "                  \
+     "stray branches.  Only affects centerline.")
+  at_centerline_method centerline_method;
 };
 
 struct _at_input_opts_type {

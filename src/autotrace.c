@@ -31,6 +31,7 @@
 #include "image-proc.h"
 #include "quantize.h"
 #include "thin-image.h"
+#include "centerline-cat.h"
 #include "despeckle.h"
 #include "gradient.h"
 #include "smooth.h"
@@ -592,22 +593,30 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     /* Hereafter, dist is allocated. dist must be freed if
        the execution is canceled or exception is raised;
        use FATAL_THEN_CLEANUP_DIST. */
-    if (!cancel.cancelled)
-      thin_image(bitmap, opts->background_color, &cancel, &exp);
-    FATAL_THEN_CLEANUP_DIST()
-    if (cancel.cancelled)
-      goto cleanup_dist;
+    /* The CAT method (below) works from the untouched outline, so only the
+       Rosenfeld method thins the bitmap here (issue #350). */
+    if (opts->centerline_method == AT_CENTERLINE_ROSENFELD) {
+      if (!cancel.cancelled)
+        thin_image(bitmap, opts->background_color, &cancel, &exp);
+      FATAL_THEN_CLEANUP_DIST()
+      if (cancel.cancelled)
+        goto cleanup_dist;
+    }
   }
 
   /* Hereafter, pixels is allocated. pixels must be freed if
      the execution is canceled; use CANCEL_THEN_CLEANUP_PIXELS. */
   if (opts->centerline) {
-    at_color background_color = {0xff, 0xff, 0xff};
-    if (opts->background_color)
-      background_color = *opts->background_color;
-
-    pixels = find_centerline_pixels(bitmap, background_color, notify_progress, progress_data,
-                                    ask_cancel, &cancel, &exp);
+    /* Both methods treat the background as white when none is given, so the
+       white canvas is not itself traced as a stroke. */
+    at_color white = {0xff, 0xff, 0xff};
+    at_color *background_color = opts->background_color ? opts->background_color : &white;
+    if (opts->centerline_method == AT_CENTERLINE_CAT)
+      pixels = find_centerline_pixels_cat(bitmap, background_color, notify_progress, progress_data,
+                                          ask_cancel, &cancel, &exp);
+    else
+      pixels = find_centerline_pixels(bitmap, *background_color, notify_progress, progress_data,
+                                      ask_cancel, &cancel, &exp);
   } else
     pixels = find_outline_pixels(bitmap, opts->background_color, notify_progress, progress_data,
                                  ask_cancel, &cancel, &exp);

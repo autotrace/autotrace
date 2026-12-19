@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.40.1\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-19 01:57+0100\n"
+"POT-Creation-Date: 2026-12-19 16:57+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -234,6 +234,16 @@ msgid ""
 "CNC/laser art; default doesn't."
 msgstr ""
 
+#: src/autotrace.h
+msgid ""
+"centerline-method <rosenfeld|cat>: how a -centerline trace reduces each "
+"stroke to a path: `rosenfeld' (the default) thins the pixels in place; `cat' "
+"builds a chordal axis from a triangulation of the outline, which stays clean "
+"where several strokes meet.  `cat' wants a clean outline: on anti-aliased "
+"art combine it with -centerline-clean, or its fringe can add stray "
+"branches.  Only affects centerline."
+msgstr ""
+
 #: src/color.c
 #, c-format
 msgid "color string is too short: %s"
@@ -280,6 +290,11 @@ msgstr ""
 #: src/main.c
 #, c-format
 msgid "Preset %s doesn't exist; -list-presets lists them"
+msgstr ""
+
+#: src/main.c
+#, c-format
+msgid "Unknown centerline method %s; use `rosenfeld' or `cat'"
 msgstr ""
 
 #: src/main.c
