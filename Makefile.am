@@ -103,6 +103,8 @@ libautotrace_la_SOURCES =\
 		src/input.c \
 		src/pxl-outline.c \
 		src/median.c \
+		src/cdt.c \
+		src/cdt.h \
 		src/thin-image.c \
 		src/logreport.c \
 		src/filename.c \
@@ -198,7 +200,11 @@ ACLOCAL_AMFLAGS = -I m4
 # error, and it sets its own log level.  The tests find them next to
 # $(bin_PROGRAMS).
 check_PROGRAMS = tests/helpers/read-missing tests/helpers/log-level \
-		 tests/helpers/inkscape-calls tests/helpers/gerror
+		 tests/helpers/inkscape-calls tests/helpers/gerror \
+		 tests/helpers/cdt-test
+tests_helpers_cdt_test_SOURCES = tests/helpers/cdt-test.c
+tests_helpers_cdt_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
+tests_helpers_cdt_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_read_missing_SOURCES = tests/helpers/read-missing.c
 tests_helpers_read_missing_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_read_missing_LDADD = libautotrace.la $(GLIB2_LIBS)
@@ -218,7 +224,7 @@ dist-hook:
 	cd $(distdir)/tests/helpers && \
 	  rm -rf .deps .libs .dirstamp *.o read-missing read-missing.exe \
 	    log-level log-level.exe inkscape-calls inkscape-calls.exe \
-	    gerror gerror.exe
+	    gerror gerror.exe cdt-test cdt-test.exe
 
 check-local:
 	AUTOTRACE="$(abs_builddir)/$(bin_PROGRAMS)" $(srcdir)/tests/runtests.sh

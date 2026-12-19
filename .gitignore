@@ -104,6 +104,8 @@ tests/helpers/inkscape-calls
 tests/helpers/inkscape-calls.exe
 tests/helpers/gerror
 tests/helpers/gerror.exe
+tests/helpers/cdt-test
+tests/helpers/cdt-test.exe
 stamp-*
 
 # Recorded output of the golden-file test, regardless of extension
