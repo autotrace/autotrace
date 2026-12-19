@@ -200,6 +200,58 @@ static void emit_path(const ca_axis *a, int i, at_color color, pixel_outline_lis
     g_array_free(o.data, TRUE);
 }
 
+/* a point packed into a 64-bit key for the dedup set (coords are small grid
+   integers, well within 32 bits each) */
+static gint64 pt_key(cdt_pt p)
+{
+  return ((gint64)((guint64)(guint32)p.x << 32)) | (gint64)(guint32)p.y;
+}
+
+/* Append one simplified loop LOOP to PTS/SA/SB as a constrained cycle, splitting
+   any edge longer than MAXLEN into near-equal pieces (rounded to the integer
+   grid).  A plain quadrilateral -- a solid bar -- otherwise triangulates into
+   just two terminal triangles whose chordal axis is the diagonal, not the
+   midline; sampling the long edges down to the region's own thickness gives the
+   sleeve triangles that carry a true centre line.
+
+   SEEN holds every point already in PTS (the caller seeds it with all the
+   loops' vertices up front).  A rounded sample is dropped when it lands on any
+   of them -- not just the previous point or the next vertex, since a concave
+   notch can round a sample onto a far vertex (e.g. the tip of the notch).  A
+   duplicate would otherwise reach cdt_build()'s duplicate-point rejection and
+   silently drop the whole group. */
+static void append_loop(GArray *pts, GArray *sa, GArray *sb, const GArray *loop, double maxlen,
+                        GHashTable *seen)
+{
+  int m = (int)loop->len;
+  int base = (int)pts->len;
+  for (int i = 0; i < m; i++) {
+    cdt_pt a = g_array_index(loop, cdt_pt, i);
+    cdt_pt b = g_array_index(loop, cdt_pt, (i + 1) % m);
+    g_array_append_val(pts, a); /* an original vertex, already in SEEN */
+    double dx = (double)(b.x - a.x), dy = (double)(b.y - a.y);
+    double len = hypot(dx, dy);
+    int nseg = (len > maxlen) ? (int)ceil(len / maxlen) : 1;
+    for (int s = 1; s < nseg; s++) {
+      double f = (double)s / nseg;
+      cdt_pt p = {a.x + (gint64)llround(dx * f), a.y + (gint64)llround(dy * f)};
+      gint64 key = pt_key(p);
+      if (g_hash_table_contains(seen, &key))
+        continue; /* rounded onto an existing point: would be a duplicate */
+      gint64 *kp = g_new(gint64, 1);
+      *kp = key;
+      g_hash_table_add(seen, kp);
+      g_array_append_val(pts, p);
+    }
+  }
+  int added = (int)pts->len - base;
+  for (int k = 0; k < added; k++) {
+    int u = base + k, v = base + (k + 1) % added;
+    g_array_append_val(sa, u);
+    g_array_append_val(sb, v);
+  }
+}
+
 /* Triangulate one group -- OUTLINES[start] is the outside outline, the next
    COUNT-1 are its holes -- and append its chordal axis to RESULT. */
 static void process_group(const pixel_outline_type *outlines, int start, int count,
@@ -209,8 +261,9 @@ static void process_group(const pixel_outline_type *outlines, int start, int cou
   GArray *pts = g_array_new(FALSE, FALSE, sizeof(cdt_pt));
   GArray *sa = g_array_new(FALSE, FALSE, sizeof(int));
   GArray *sb = g_array_new(FALSE, FALSE, sizeof(int));
-  GArray *tmp = g_array_new(FALSE, FALSE, sizeof(cdt_pt));
+  GPtrArray *loops = g_ptr_array_new(); /* the simplified loops (GArray* of cdt_pt) */
   gboolean ok = TRUE;
+  double area2 = 0.0, perim = 0.0; /* 2*signed area and perimeter of the region */
 
   for (int g = 0; g < count; g++) {
     /* Poll before each contour's simplification (recursive Douglas-Peucker can
@@ -221,23 +274,54 @@ static void process_group(const pixel_outline_type *outlines, int start, int cou
       ok = FALSE;
       break;
     }
-    if (!simplify_loop(&outlines[start + g], tmp)) {
+    GArray *loop = g_array_new(FALSE, FALSE, sizeof(cdt_pt));
+    if (!simplify_loop(&outlines[start + g], loop)) {
+      g_array_free(loop, TRUE);
       if (g == 0) { /* the outside outline is degenerate: no axis for this group */
         ok = FALSE;
         break;
       }
       continue; /* a degenerate hole: skip it, keep the region */
     }
-    int base = (int)pts->len;
-    int m = (int)tmp->len;
-    for (int i = 0; i < m; i++)
-      g_array_append_val(pts, g_array_index(tmp, cdt_pt, i));
+    int m = (int)loop->len;
     for (int i = 0; i < m; i++) {
-      int u = base + i, v = base + (i + 1) % m;
-      g_array_append_val(sa, u);
-      g_array_append_val(sb, v);
+      cdt_pt a = g_array_index(loop, cdt_pt, i);
+      cdt_pt b = g_array_index(loop, cdt_pt, (i + 1) % m);
+      area2 += (double)a.x * (double)b.y - (double)b.x * (double)a.y;
+      perim += hypot((double)(b.x - a.x), (double)(b.y - a.y));
     }
+    g_ptr_array_add(loops, loop);
   }
+
+  /* The region's mean thickness, 2*area/perimeter: the side a long thin shape is
+     narrow across.  Sampling long edges down to it makes the sleeve triangles a
+     bar needs for a real midline, and it is the length below which a blunt end's
+     corner spurs are pruned from the axis.  A tiny or zero value (a degenerate
+     region) disables both. */
+  double thickness = 0.0;
+  if (ok && loops->len > 0) {
+    double area = fabs(area2) * 0.5;
+    thickness = perim > 0.0 ? 2.0 * area / perim : 0.0;
+    double maxlen = thickness > 1.0 ? thickness : G_MAXDOUBLE;
+    /* Seed the dedup set with every loop's vertices so an inserted sample that
+       rounds onto one is dropped, whichever loop or edge it came from. */
+    GHashTable *seen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+    for (guint g = 0; g < loops->len; g++) {
+      GArray *loop = g_ptr_array_index(loops, g);
+      for (guint i = 0; i < loop->len; i++) {
+        gint64 *kp = g_new(gint64, 1);
+        *kp = pt_key(g_array_index(loop, cdt_pt, i));
+        g_hash_table_add(seen, kp);
+      }
+    }
+    for (guint g = 0; g < loops->len; g++)
+      append_loop(pts, sa, sb, g_ptr_array_index(loops, g), maxlen, seen);
+    g_hash_table_destroy(seen);
+  }
+
+  for (guint g = 0; g < loops->len; g++)
+    g_array_free(g_ptr_array_index(loops, g), TRUE);
+  g_ptr_array_free(loops, TRUE);
 
   /* Poll before the expensive triangulation and axis build so a client that
      cancels isn't made to wait through a large group.  A skipped build leaves
@@ -246,7 +330,7 @@ static void process_group(const pixel_outline_type *outlines, int start, int cou
     cdt_mesh *mesh = cdt_build((cdt_pt *)pts->data, (int)pts->len, (int *)sa->data, (int *)sb->data,
                                (int)sa->len);
     if (mesh) { /* NULL for a self-touching or otherwise non-simple outline */
-      ca_axis *axis = ca_build(mesh);
+      ca_axis *axis = ca_build(mesh, thickness);
       if (axis) {
         for (int i = 0; i < ca_npaths(axis); i++)
           emit_path(axis, i, outlines[start].color, result);
@@ -259,7 +343,6 @@ static void process_group(const pixel_outline_type *outlines, int start, int cou
   g_array_free(pts, TRUE);
   g_array_free(sa, TRUE);
   g_array_free(sb, TRUE);
-  g_array_free(tmp, TRUE);
 }
 
 pixel_outline_list_type find_centerline_pixels_cat(at_bitmap *bitmap, at_color *bg_color,

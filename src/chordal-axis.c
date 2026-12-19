@@ -18,6 +18,7 @@
 #include "chordal-axis.h"
 
 #include <glib.h>
+#include <math.h>
 
 #include "cdt.h"
 
@@ -65,7 +66,7 @@ static gint64 chord_key(int va, int vb)
   return CA_TAG_CHORD | ((gint64)a << 31) | (gint64)b;
 }
 
-ca_axis *ca_build(const cdt_mesh *m)
+ca_axis *ca_build(const cdt_mesh *m, double prune_len)
 {
   if (m == NULL)
     return NULL;
@@ -145,17 +146,90 @@ ca_axis *ca_build(const cdt_mesh *m)
     g_array_append_val(adj[S[e].b], e);
   }
 
+  /* Prune short blunt-end spur branches.  Repeatedly: from each tip (a node of
+     degree one over the still-live segments) walk the degree-2 chain to the
+     first node that isn't degree-2; if that far node is a junction (degree >= 3)
+     and the chain is shorter than PRUNE_LEN, drop it.  Removing a junction's two
+     short corner spurs drops it to degree one, so the main axis then runs to the
+     end.  A long branch stays; so does an isolated branch between two tips (its
+     far node is a tip, not a junction).  deg[] holds the final live degree. */
+  gboolean *alive = g_new(gboolean, ns > 0 ? ns : 1);
+  for (int e = 0; e < ns; e++)
+    alive[e] = TRUE;
+  int *deg = g_new(int, nn > 0 ? nn : 1);
+  for (;;) {
+    for (int i = 0; i < nn; i++)
+      deg[i] = 0;
+    for (int e = 0; e < ns; e++)
+      if (alive[e]) {
+        deg[S[e].a]++;
+        deg[S[e].b]++;
+      }
+    if (prune_len <= 0.0)
+      break;
+    GArray *remove = g_array_new(FALSE, FALSE, sizeof(int));
+    GArray *chain = g_array_new(FALSE, FALSE, sizeof(int));
+    for (int n = 0; n < nn; n++) {
+      if (deg[n] != 1)
+        continue;
+      g_array_set_size(chain, 0);
+      int cur = n, e = -1;
+      for (guint q = 0; q < adj[cur]->len; q++) {
+        int s = g_array_index(adj[cur], int, q);
+        if (alive[s]) {
+          e = s;
+          break;
+        }
+      }
+      double len = 0.0;
+      while (e >= 0) {
+        g_array_append_val(chain, e);
+        int other = (S[e].a == cur) ? S[e].b : S[e].a;
+        ca_pt pc = g_array_index(pts, ca_pt, cur), po = g_array_index(pts, ca_pt, other);
+        len += hypot(po.x - pc.x, po.y - pc.y);
+        if (deg[other] != 2) { /* far end of the chain */
+          if (len < prune_len && deg[other] >= 3)
+            for (guint c = 0; c < chain->len; c++) {
+              int cs = g_array_index(chain, int, c);
+              g_array_append_val(remove, cs);
+            }
+          break;
+        }
+        int nxt = -1;
+        for (guint r = 0; r < adj[other]->len; r++) {
+          int s = g_array_index(adj[other], int, r);
+          if (alive[s] && s != e) {
+            nxt = s;
+            break;
+          }
+        }
+        cur = other;
+        e = nxt;
+      }
+    }
+    g_array_free(chain, TRUE);
+    gboolean changed = remove->len > 0;
+    for (guint c = 0; c < remove->len; c++)
+      alive[g_array_index(remove, int, c)] = FALSE;
+    g_array_free(remove, TRUE);
+    if (!changed)
+      break;
+  }
+
   ca_axis *ax = g_new0(ca_axis, 1);
   ax->paths = g_ptr_array_new();
   ax->closed = g_array_new(FALSE, FALSE, sizeof(gboolean));
   gboolean *used = g_new0(gboolean, ns > 0 ? ns : 1);
+  for (int e = 0; e < ns; e++)
+    if (!alive[e])
+      used[e] = TRUE; /* a pruned segment is treated as already consumed */
 
 #define CA_OTHER(e, cur) (S[e].a == (cur) ? S[e].b : S[e].a)
 #define CA_PT(id) (g_array_index(pts, ca_pt, (id)))
 
   /* open branches: start at every node whose degree is not two */
   for (int n = 0; n < nn; n++) {
-    if ((int)adj[n]->len == 2)
+    if (deg[n] == 2)
       continue;
     for (guint q = 0; q < adj[n]->len; q++) {
       int s = g_array_index(adj[n], int, q);
@@ -168,7 +242,7 @@ ca_axis *ca_build(const cdt_mesh *m)
         used[e] = TRUE;
         int other = CA_OTHER(e, cur);
         g_array_append_val(path, CA_PT(other));
-        if ((int)adj[other]->len != 2)
+        if (deg[other] != 2)
           break;
         int nxt = -1;
         for (guint r = 0; r < adj[other]->len; r++) {
@@ -224,6 +298,8 @@ ca_axis *ca_build(const cdt_mesh *m)
 #undef CA_PT
 
   g_free(used);
+  g_free(alive);
+  g_free(deg);
   for (int i = 0; i < nn; i++)
     g_array_free(adj[i], TRUE);
   g_free(adj);
