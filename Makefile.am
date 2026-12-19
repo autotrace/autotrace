@@ -107,6 +107,8 @@ libautotrace_la_SOURCES =\
 		src/cdt.h \
 		src/chordal-axis.c \
 		src/chordal-axis.h \
+		src/centerline-cat.c \
+		src/centerline-cat.h \
 		src/thin-image.c \
 		src/logreport.c \
 		src/filename.c \

@@ -303,6 +303,12 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     anti-aliased or multi-colour image gives one centreline per stroke\n\
     rather than an extra line along every colour band.  Only affects\n\
     -centerline; default doesn't.\n\n\
+-centerline-method <rosenfeld|cat>: how a -centerline trace reduces each\n\
+    stroke to a path: 'rosenfeld' (the default) thins the pixels in place;\n\
+    'cat' builds a chordal axis from a triangulation of the outline, which\n\
+    stays clean where several strokes meet.  'cat' wants a clean outline: on\n\
+    anti-aliased art combine it with -centerline-clean, or its fringe can add\n\
+    stray branches.  Only affects -centerline.\n\n\
 -charcode <unsigned>: code of character to load from GF font file.\n\n\
 -color-count <unsigned>: number of colors a color bitmap is reduced to,\n\
     it does not work on grayscale, allowed are 1..256;\n\
@@ -422,6 +428,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
   struct option long_options[] = {{"background-color", 1, 0, 0},
                                   {"centerline", 0, 0, 0},
                                   {"centerline-clean", 0, 0, 0},
+                                  {"centerline-method", 1, 0, 0},
                                   {"charcode", 1, 0, 0},
                                   {"color-count", 1, 0, 0},
                                   {"compress", 0, 0, 0},
@@ -527,6 +534,15 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("centerline-clean"))
       fitting_opts->centerline_clean = TRUE;
+
+    else if (ARGUMENT_IS("centerline-method")) {
+      if (0 == g_ascii_strcasecmp(optarg, "rosenfeld"))
+        fitting_opts->centerline_method = AT_CENTERLINE_ROSENFELD;
+      else if (0 == g_ascii_strcasecmp(optarg, "cat"))
+        fitting_opts->centerline_method = AT_CENTERLINE_CAT;
+      else
+        FATAL(_("Unknown centerline method %s; use `rosenfeld' or `cat'"), optarg);
+    }
 
     else if (ARGUMENT_IS("charcode")) {
       fitting_opts->charcode = strtoul(optarg, 0, 0);
