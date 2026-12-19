@@ -85,6 +85,10 @@ def trace(procedure, run_mode, image, drawables, config, data):
         # Flatten a throwaway copy so transparency is composited over the
         # background; everything here stays in memory, no files are written.
         scratch = image.duplicate()
+        # The pixels are read as R'G'B' u8 below; convert indexed images to RGB
+        # first so the palette is resolved before flattening.
+        if scratch.get_base_type() == Gimp.ImageBaseType.INDEXED:
+            scratch.convert_rgb()
         layer = scratch.flatten()
         width = layer.get_width()
         height = layer.get_height()
@@ -136,7 +140,7 @@ class AutoTrace(Gimp.PlugIn):
 
     def do_create_procedure(self, name):
         procedure = Gimp.ImageProcedure.new(self, name, Gimp.PDBProcType.PLUGIN, trace, None)
-        procedure.set_image_types("RGB*, GRAY*")
+        procedure.set_image_types("RGB*, GRAY*, INDEXED*")
         procedure.set_sensitivity_mask(Gimp.ProcedureSensitivityMask.DRAWABLE |
                                        Gimp.ProcedureSensitivityMask.DRAWABLES)
         procedure.set_documentation(
