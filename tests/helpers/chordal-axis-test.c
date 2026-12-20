@@ -156,6 +156,42 @@ static int max_endpoint_degree(const ca_axis *a)
   return best;
 }
 
+/* number of distinct junction nodes (an open-path endpoint shared by >= 3
+   branches) within radius R of (CX, CY) */
+static int count_junctions_near(const ca_axis *a, double cx, double cy, double R)
+{
+  GHashTable *deg = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  for (int i = 0; i < ca_npaths(a); i++) {
+    if (ca_path_closed(a, i))
+      continue;
+    int L = ca_path_len(a, i), ends[2] = {0, L - 1};
+    for (int k = 0; k < 2; k++) {
+      ca_pt q = ca_path_point(a, i, ends[k]);
+      char *key = g_strdup_printf("%.0f,%.0f", q.x, q.y);
+      int c = GPOINTER_TO_INT(g_hash_table_lookup(deg, key)) + 1;
+      g_hash_table_replace(deg, key, GINT_TO_POINTER(c));
+    }
+  }
+  GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  for (int i = 0; i < ca_npaths(a); i++) {
+    if (ca_path_closed(a, i))
+      continue;
+    int L = ca_path_len(a, i), ends[2] = {0, L - 1};
+    for (int k = 0; k < 2; k++) {
+      ca_pt q = ca_path_point(a, i, ends[k]);
+      char *key = g_strdup_printf("%.0f,%.0f", q.x, q.y);
+      if (GPOINTER_TO_INT(g_hash_table_lookup(deg, key)) >= 3 && hypot(q.x - cx, q.y - cy) <= R)
+        g_hash_table_add(seen, key); /* takes ownership of key */
+      else
+        g_free(key);
+    }
+  }
+  int n = (int)g_hash_table_size(seen);
+  g_hash_table_destroy(seen);
+  g_hash_table_destroy(deg);
+  return n;
+}
+
 /* ---- the shapes ---- */
 
 static void test_bar(void)
@@ -267,6 +303,13 @@ static void test_plus(void)
             "plus: arms not reached (x %.0f..%.0f y %.0f..%.0f)", minx, maxx, miny, maxy);
       /* a branch point where >= 3 branches meet */
       CHECK(max_endpoint_degree(ax) >= 3, "plus: no junction node found");
+      /* the four arms meet at ONE centre node: adjacent junction triangles are
+         merged into a single joint, not a short bridge between two centroids.
+         (The blunt arm ends leave their own corner-spur junctions, but those
+         sit out at the tips, far from the centre.) */
+      CHECK(count_junctions_near(ax, 0, 0, 150) == 1,
+            "plus: centre is not a single junction node (%d found)",
+            count_junctions_near(ax, 0, 0, 150));
     }
     ca_free(ax);
     cdt_free(m);
