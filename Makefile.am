@@ -208,13 +208,17 @@ ACLOCAL_AMFLAGS = -I m4
 # $(bin_PROGRAMS).
 check_PROGRAMS = tests/helpers/read-missing tests/helpers/log-level \
 		 tests/helpers/inkscape-calls tests/helpers/gerror \
-		 tests/helpers/cdt-test tests/helpers/chordal-axis-test
+		 tests/helpers/cdt-test tests/helpers/chordal-axis-test \
+		 tests/helpers/centerline-cat-test
 tests_helpers_cdt_test_SOURCES = tests/helpers/cdt-test.c
 tests_helpers_cdt_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_cdt_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_chordal_axis_test_SOURCES = tests/helpers/chordal-axis-test.c
 tests_helpers_chordal_axis_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_chordal_axis_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
+tests_helpers_centerline_cat_test_SOURCES = tests/helpers/centerline-cat-test.c
+tests_helpers_centerline_cat_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
+tests_helpers_centerline_cat_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_read_missing_SOURCES = tests/helpers/read-missing.c
 tests_helpers_read_missing_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_read_missing_LDADD = libautotrace.la $(GLIB2_LIBS)

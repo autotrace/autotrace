@@ -1,0 +1,29 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Unit test for the CAT centerline pipeline (src/centerline-cat.c, issue #350).
+# The helper is built by "make check" next to the autotrace program; it renders
+# a thick star ring and runs find_centerline_pixels_cat() on it, checking that
+# the closed axis loop around the hole survives and that no axis point is
+# scattered into the hole (which collapsing a hole-ringing junction fan would
+# cause).  It needs no input files.
+
+. "`dirname "$0"`/../functions"
+
+helper=`dirname "\`get_autotrace\`"`/tests/helpers/centerline-cat-test
+test -x "$helper" || test -x "$helper.exe" || skip "helper program not built"
+
+DIR=$1
+
+"$helper" > $DIR/out.log 2>&1
+RESULT=$?
+
+if [ $RESULT -eq 0 ]; then
+    rm -f $DIR/out.log
+    ok
+else
+    fail "`cat $DIR/out.log | tr '\n' ' '`"
+fi
