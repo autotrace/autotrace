@@ -7,17 +7,31 @@
 /* output-svgz.c: compressed SVG output (issue #352).
 
    A `.svgz' file is a gzip-compressed `.svg'.  Rather than duplicate the SVG
-   writer, this writes the plain SVG to a temporary file with output_svg_writer
-   and then gzip-deflates it into the caller's stream with zlib.  Decompressing
-   the result gives exactly what the `.svg' writer would have produced. */
+   writer, this runs output_svg_writer into an in-memory buffer (open_memstream)
+   and then gzip-deflates it into the caller's stream with zlib.  Where
+   open_memstream/fmemopen are unavailable it falls back to a temporary file.
+   Decompressing the result gives exactly what the `.svg' writer would have
+   produced. */
+
+/* open_memstream() and fmemopen() are POSIX.1-2008; with -std=c17 and no
+   AC_USE_SYSTEM_EXTENSIONS they are hidden unless we ask for them. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "config.h"
 
 #include "output-svgz.h"
 #include "output-svg.h"
 #include "logreport.h"
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <zlib.h>
 
 #define SVGZ_CHUNK 16384
+
+#if defined(HAVE_OPEN_MEMSTREAM) && defined(HAVE_FMEMOPEN)
+#define SVGZ_IN_MEMORY 1
+#endif
 
 int output_svgz_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ury,
                        at_output_opts_type *opts, at_spline_list_array_type shape,
@@ -25,47 +39,110 @@ int output_svgz_writer(FILE *file, gchar *name, int llx, int lly, int urx, int u
 {
   FILE *tmp;
   z_stream zs;
-  int status, zret, result = -1;
+  int status, zret, result = -1, inited = 0;
   guchar inbuf[SVGZ_CHUNK], outbuf[SVGZ_CHUNK];
+#ifdef SVGZ_IN_MEMORY
+  char *svg = NULL;
+  size_t svg_len = 0;
+#else
+  gchar *tmppath = NULL;
+#endif
 
-  tmp = tmpfile();
-  if (tmp == NULL) {
-    LOG("svgz: could not open a temporary file\n");
-    return -1;
+  /* Produce the plain SVG into a buffer we can read back and compress. */
+#ifdef SVGZ_IN_MEMORY
+  /* Keep it entirely in memory: no temporary file is created. */
+  {
+    FILE *mem = open_memstream(&svg, &svg_len);
+    if (mem == NULL) {
+      LOG("svgz: could not open an in-memory stream\n");
+      return -1;
+    }
+    status = output_svg_writer(mem, name, llx, lly, urx, ury, opts, shape, msg_func, msg_data,
+                               user_data);
+    if (status == 0 && (fflush(mem) != 0 || ferror(mem))) {
+      LOG("svgz: error writing the SVG\n");
+      status = -1;
+    }
+    fclose(mem); /* flushes and sets svg/svg_len even on error */
+    if (status != 0) {
+      free(svg);
+      return status;
+    }
+    /* open_memstream() grows its buffer with the C library's malloc/realloc,
+       which return NULL on failure; glibc then truncates the stream WITHOUT
+       setting its error indicator, and output_svg_writer() does not check its
+       fprintf() results, so the fflush()/ferror() above cannot catch it (a
+       full disk is caught on the temporary-file path below, where ferror()
+       does fire).  A complete SVG always ends with the closing tag, so a buffer
+       that does not is a truncated serialisation -- treat it as a failure
+       rather than compressing a partial SVG and reporting success. */
+    {
+      static const char svg_tail[] = "</svg>\n";
+      const size_t tail_len = sizeof(svg_tail) - 1;
+      if (svg == NULL || svg_len < tail_len ||
+          memcmp(svg + svg_len - tail_len, svg_tail, tail_len) != 0) {
+        LOG("svgz: the SVG serialisation came out truncated (out of memory?)\n");
+        free(svg);
+        return -1;
+      }
+    }
+    tmp = fmemopen(svg, svg_len, "rb");
+    if (tmp == NULL) {
+      LOG("svgz: could not reopen the in-memory SVG\n");
+      free(svg);
+      return -1;
+    }
   }
-
-  /* Produce the plain SVG, then rewind to read it back. */
-  status =
-      output_svg_writer(tmp, name, llx, lly, urx, ury, opts, shape, msg_func, msg_data, user_data);
-  if (status != 0) {
-    fclose(tmp);
-    return status;
+#else
+  /* No open_memstream(): fall back to a temporary file placed in the system
+     temporary directory (g_file_open_tmp(), unlike tmpfile(), honours TMPDIR
+     and works on Windows). */
+  {
+    GError *gerr = NULL;
+    int fd = g_file_open_tmp("autotraceXXXXXX.svg", &tmppath, &gerr);
+    if (fd < 0) {
+      LOG("svgz: could not open a temporary file\n");
+      g_clear_error(&gerr);
+      return -1;
+    }
+    tmp = fdopen(fd, "wb+");
+    if (tmp == NULL) {
+      LOG("svgz: could not open a temporary file\n");
+      g_close(fd, NULL);
+      g_unlink(tmppath);
+      g_free(tmppath);
+      return -1;
+    }
+    status = output_svg_writer(tmp, name, llx, lly, urx, ury, opts, shape, msg_func, msg_data,
+                               user_data);
+    if (status == 0 && (fflush(tmp) != 0 || ferror(tmp))) {
+      LOG("svgz: error writing the temporary SVG\n");
+      status = -1;
+    }
+    if (status != 0) {
+      fclose(tmp);
+      g_unlink(tmppath);
+      g_free(tmppath);
+      return status;
+    }
+    rewind(tmp);
   }
-  /* output_svg_writer() returns 0 without checking its fprintf()s, so a write
-     error (a full temporary filesystem) would otherwise go unnoticed: rewind()
-     clears the error indicator, and we would compress only the prefix that was
-     written and report success.  Flush and check before rewinding. */
-  if (fflush(tmp) != 0 || ferror(tmp)) {
-    LOG("svgz: error writing the temporary SVG\n");
-    fclose(tmp);
-    return -1;
-  }
-  rewind(tmp);
+#endif
 
   /* Deflate with a gzip wrapper: windowBits 15 + 16. */
   memset(&zs, 0, sizeof(zs));
   if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) !=
       Z_OK) {
     LOG("svgz: could not initialise zlib\n");
-    fclose(tmp);
-    return -1;
+    goto done;
   }
+  inited = 1;
 
   do {
     size_t have_in = fread(inbuf, 1, SVGZ_CHUNK, tmp);
     int flush;
     if (ferror(tmp)) {
-      LOG("svgz: error reading temporary file\n");
+      LOG("svgz: error reading the buffered SVG\n");
       goto done;
     }
     flush = feof(tmp) ? Z_FINISH : Z_NO_FLUSH;
@@ -96,7 +173,14 @@ int output_svgz_writer(FILE *file, gchar *name, int llx, int lly, int urx, int u
     result = 0;
 
 done:
-  deflateEnd(&zs);
+  if (inited)
+    deflateEnd(&zs);
   fclose(tmp);
+#ifdef SVGZ_IN_MEMORY
+  free(svg);
+#else
+  g_unlink(tmppath);
+  g_free(tmppath);
+#endif
   return result;
 }
