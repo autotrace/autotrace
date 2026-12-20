@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Peter Lemenkov <lemenkov@gmail.com>
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+    <name>AutoTrace Bitmap...</name>
+    <id>org.autotrace.inkscape.trace</id>
+    <param name="tab" type="notebook">
+        <page name="options" gui-text="Options">
+            <param name="color_count" type="int" min="0" max="256"
+                   gui-text="Number of colors (0 = keep all)">0</param>
+            <param name="background_color" type="string"
+                   gui-text="Background color, hex (blank keeps it)">ffffff</param>
+            <param name="despeckle_level" type="int" min="0" max="20"
+                   gui-text="Despeckle level (0 = off)">0</param>
+            <param name="despeckle_tightness" type="float" min="0" max="8" precision="1"
+                   gui-text="Despeckle tightness">2.0</param>
+            <param name="error_threshold" type="float" min="0" max="10" precision="2"
+                   gui-text="Error threshold">2.0</param>
+            <param name="corner_threshold" type="int" min="0" max="180"
+                   gui-text="Corner threshold (degrees)">100</param>
+            <param name="filter_iterations" type="int" min="0" max="20"
+                   gui-text="Filter iterations">4</param>
+            <param name="keep_image" type="bool"
+                   gui-text="Keep the original image as a reference">true</param>
+        </page>
+        <page name="centerline" gui-text="Centerline">
+            <param name="centerline" type="bool"
+                   gui-text="Trace centerlines (strokes) instead of outlines">false</param>
+            <param name="centerline_method" type="optiongroup" appearance="combo"
+                   gui-text="Centerline method (needs AutoTrace 0.50+)">
+                <option value="rosenfeld">Rosenfeld (default)</option>
+                <option value="cat">Chordal Axis Transform</option>
+            </param>
+            <param name="preserve_width" type="bool"
+                   gui-text="Preserve stroke width">false</param>
+        </page>
+        <page name="help" gui-text="Help">
+            <label xml:space="preserve">Vectorises the selected bitmap image(s) with AutoTrace and inserts the resulting paths, as a group, above each image.
+
+Select one or more raster images, then run this extension. It requires the 'autotrace' program on your PATH.</label>
+        </page>
+    </param>
+    <effect needs-live-preview="false">
+        <object-type>all</object-type>
+        <effects-menu>
+            <submenu name="Images"/>
+        </effects-menu>
+    </effect>
+    <script>
+        <command location="inx" interpreter="python">autotrace.py</command>
+    </script>
+</inkscape-extension>
