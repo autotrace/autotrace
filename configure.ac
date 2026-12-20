@@ -93,7 +93,7 @@ AM_GNU_GETTEXT([external])
 AC_SUBST([GETTEXT_PACKAGE], [$PACKAGE_NAME])
 AC_DEFINE_UNQUOTED([GETTEXT_PACKAGE], "$GETTEXT_PACKAGE", [Define to the gettext package name.])
 
-AC_CHECK_FUNCS([localtime_r open_memstream])
+AC_CHECK_FUNCS([localtime_r open_memstream fmemopen])
 
 dnl
 dnl GraphicsMagick
