@@ -5,15 +5,26 @@
 #
 # AutoTrace effect extension for Inkscape 1.x.
 #
-# Vectorises the selected raster image(s) with the `autotrace' program and
-# inserts the resulting paths, as a group, directly above each image.  The
-# original image is kept below as a reference (optional), the way Inkscape's
-# own Trace Bitmap dialog works.
+# Vectorises the selected raster image(s) with AutoTrace and inserts the
+# resulting paths, as a group, directly above each image.  The original image
+# is kept below as a reference (optional), the way Inkscape's own Trace Bitmap
+# dialog works.
 #
-# This talks to the `autotrace' command-line program, so it works against any
-# installed AutoTrace (including the 0.40.x series) without needing the
-# GObject-introspection bindings.  When those are widely installed it can move
-# to an in-memory pipeline like the GIMP plug-in.
+# Two tracing back ends, chosen per run in this order:
+#
+#   1. In memory through the GObject-Introspection bindings
+#      (`gi.repository.Autotrace`), the same way the GIMP 3 plug-in works --
+#      raw pixels -> Autotrace.Bitmap -> trace -> SVG string, with no temporary
+#      file and no dependency on the `autotrace' program being on PATH.  This
+#      needs both the typelib (an AutoTrace built with --enable-introspection,
+#      0.50.0 and later) and Pillow, so it is an optional fast path.
+#
+#   2. The `autotrace' command-line program (via a temporary PNG).  This is the
+#      fallback and works against any installed AutoTrace, including the 0.40.x
+#      series, which ships no typelib.
+#
+# Both paths honour the same options and feed the identical SVG to the shared
+# placement/clip/paint logic, so a document traces the same way whichever ran.
 
 """Trace the selected bitmap image(s) with AutoTrace."""
 
@@ -40,9 +51,15 @@ MIME_EXT = {"svg+xml": "svg", "jpeg": "jpg", "icon": "ico"}
 class AutoTrace(inkex.EffectExtension):
     """Run autotrace on every selected <image> and insert the paths."""
 
+    # GObject-Introspection namespace version.  It follows the library soname
+    # (LT_CURRENT - LT_AGE in configure.ac), so it bumps only at an incompatible
+    # release; keep it in step with the GIMP plug-in's require_version().
+    GI_VERSION = "4.0"
+
     def __init__(self):
         super().__init__()
         self._help_text = None
+        self._gi = None  # cached (Autotrace, GLib) module tuple, or False
 
     def add_arguments(self, pars):
         pars.add_argument("--tab")  # notebook selector; unused
@@ -64,24 +81,171 @@ class AutoTrace(inkex.EffectExtension):
             raise inkex.AbortExtension(
                 _("Select one or more bitmap images to trace.")
             )
+        for image in images:
+            data, ext = self.decode(image)
+            if data is None:
+                continue  # decode() already reported why
+            # Prefer the in-memory GObject path; fall back to the CLI when the
+            # typelib or Pillow is absent, or the pixels can't be decoded here.
+            svg_text = self.trace_in_memory(data)
+            if svg_text is None:
+                svg_text = self.trace_cli(data, ext)
+            if svg_text is not None:
+                self.insert_trace(image, svg_text)
+
+    # -- tracing in memory through the GObject API -------------------------
+
+    def gobject_api(self):
+        """Return (Autotrace, GLib) if the introspection bindings import, else
+        None.  Cached, so the typelib is probed at most once per run."""
+        if self._gi is None:
+            self._gi = False
+            try:
+                import gi
+
+                gi.require_version("Autotrace", self.GI_VERSION)
+                from gi.repository import Autotrace, GLib
+
+                self._gi = (Autotrace, GLib)
+            except (ImportError, ValueError):
+                # No typelib (released AutoTrace without introspection, or an
+                # older one), or a namespace-version mismatch: use the CLI.
+                self._gi = False
+        return self._gi or None
+
+    def trace_in_memory(self, data):
+        """Trace DATA's pixels through the GObject API and return the SVG, or
+        None to tell the caller to fall back to the CLI."""
+        api = self.gobject_api()
+        if api is None:
+            return None
+        try:
+            from PIL import Image as PILImage
+        except ImportError:
+            return None  # the GObject path needs Pillow to unpack the pixels
+        autotrace, glib = api
+        try:
+            decoded = self.rgb_pixels(PILImage, data)
+        except inkex.AbortExtension:
+            raise  # a bad option (e.g. background colour) is not a decode miss
+        except Exception:  # noqa: BLE001
+            # Pillow could not read this image; let the CLI path try the bytes
+            # as-is (it may reach ImageMagick or a reader Pillow lacks).
+            return None
+        if decoded is None:
+            return None  # a mode better handled by the CLI (see rgb_pixels)
+        width, height, pixels = decoded
+        if width > 65535 or height > 65535:
+            raise inkex.AbortExtension(
+                _(
+                    "AutoTrace cannot trace an image larger than 65535 px in "
+                    "either dimension; this one is {}\u00d7{}."
+                ).format(width, height)
+            )
+        autotrace.init()
+        # Match the CLI program's init_logging(): filter at warning level.  Left
+        # unset, libautotrace generates (and GLib then discards) every per-point
+        # debug message, and src/fit.c runs the fit single-threaded -- it only
+        # parallelises when a log level has been set (see n_threads()).
+        autotrace.set_log_level(glib.LogLevelFlags.LEVEL_WARNING)
+        bitmap = autotrace.Bitmap.new(width, height, 3, glib.Bytes.new(pixels))
+        if bitmap is None:
+            return None  # unexpected bad geometry; let the CLI path try
+        try:
+            result = autotrace.trace(bitmap, self.gobject_options(autotrace), None, None, None)
+            svg = result.to_bytes("svg").get_data()
+        except glib.Error as exc:
+            raise inkex.AbortExtension(_("AutoTrace failed: {}").format(exc.message))
+        return svg.decode("utf-8")
+
+    def rgb_pixels(self, pil_image, data):
+        """Decode DATA into (width, height, packed R'G'B' u8 bytes), or None if
+        the CLI path should handle it instead.
+
+        Transparency is composited against the chosen background colour (white
+        when none is set), matching what AutoTrace's own PNG reader does, so the
+        in-memory and CLI paths see the same opaque pixels.
+
+        Pillow mangles 16-bit and float samples on a plain convert("RGB") (an
+        "I;16" grey collapses to near-black/white), whereas AutoTrace's reader
+        scales them down correctly.  Rather than reproduce that scaling (which
+        would pull in NumPy), defer those modes to the CLI path, which traces
+        them at full precision.  The common 8-bit modes are handled here."""
+        import io
+
+        background = self.background_hex()
+        if background:
+            red, green, blue = (int(background[i : i + 2], 16) for i in (0, 2, 4))
+        else:
+            red = green = blue = 0xFF  # empty -> white, like the reader's default
+        with pil_image.open(io.BytesIO(data)) as image:
+            # "I", "I;16*" (16-/32-bit integer) and "F" (float) samples exceed
+            # 8 bits; hand them to the CLI path rather than clip them here.
+            if image.mode == "F" or image.mode.startswith("I"):
+                return None
+            # An alpha channel, or a tRNS chunk Pillow exposes as the
+            # "transparency" key -- a palette index, a grey value or an RGB
+            # colour key.  AutoTrace's own PNG reader composites tRNS for every
+            # colour type, and Pillow honours all of these on convert("RGBA"),
+            # so composite them here too rather than baking the hidden colour in.
+            has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+            if has_alpha:
+                image = image.convert("RGBA")
+                base = pil_image.new("RGBA", image.size, (red, green, blue, 255))
+                rgb = pil_image.alpha_composite(base, image).convert("RGB")
+            else:
+                rgb = image.convert("RGB")
+            width, height = rgb.size
+            return width, height, rgb.tobytes()
+
+    def background_hex(self):
+        """The background colour as six hex digits, or "" to keep the
+        background.  Aborts on a malformed non-empty value the way the CLI
+        program does -- `at_color_parse` (src/color.c) wants exactly six hex
+        digits -- so both back ends reject a typo instead of the GObject setter
+        silently turning it into no background removal."""
+        value = self.options.background_color.strip().lstrip("#")
+        if value and not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+            raise inkex.AbortExtension(
+                _(
+                    "Invalid background colour '{}': use six hexadecimal digits "
+                    "(RRGGBB), or leave it empty to keep the background."
+                ).format(self.options.background_color.strip())
+            )
+        return value
+
+    def gobject_options(self, autotrace):
+        """Map the extension's parameters onto an Autotrace.Options."""
+        opt = self.options
+        background = self.background_hex()
+        method = opt.centerline_method if opt.centerline else "rosenfeld"
+        return autotrace.Options(
+            color_count=max(opt.color_count, 0),
+            centerline=bool(opt.centerline),
+            centerline_method=method or "rosenfeld",
+            preserve_width=bool(opt.centerline and opt.preserve_width),
+            error_threshold=opt.error_threshold,
+            corner_threshold=float(opt.corner_threshold),
+            filter_iterations=max(opt.filter_iterations, 0),
+            despeckle_level=max(opt.despeckle_level, 0),
+            despeckle_tightness=opt.despeckle_tightness,
+            background_color=background,
+        )
+
+    # -- tracing with the command-line program -----------------------------
+
+    def trace_cli(self, data, ext):
+        """Trace DATA by shelling out to the `autotrace' program and return the
+        SVG.  The fallback when the GObject path is unavailable."""
         exe = shutil.which("autotrace")
         if exe is None:
             raise inkex.AbortExtension(
                 _(
-                    "The 'autotrace' program was not found on your PATH. "
-                    "Install AutoTrace and try again."
+                    "Tracing needs either AutoTrace's GObject-introspection "
+                    "bindings (with Pillow) or the 'autotrace' program on your "
+                    "PATH; neither was found. Install AutoTrace and try again."
                 )
             )
-        for image in images:
-            self.trace_image(exe, image)
-
-    # -- running autotrace -------------------------------------------------
-
-    def trace_image(self, exe, image):
-        """Decode one image, run autotrace on it, and insert the result."""
-        data, ext = self.decode(image)
-        if data is None:
-            return  # decode() already reported why
         with tempfile.TemporaryDirectory(prefix="autotrace-ink-") as tmp:
             src = os.path.join(tmp, "input." + ext)
             with open(src, "wb") as handle:
@@ -106,8 +270,7 @@ class AutoTrace(inkex.EffectExtension):
                     )
                 )
             with open(out, "r", encoding="utf-8") as handle:
-                svg_text = handle.read()
-        self.insert_trace(image, svg_text)
+                return handle.read()
 
     def autotrace_args(self, exe):
         """Build the autotrace option list from the extension's parameters."""
@@ -144,7 +307,7 @@ class AutoTrace(inkex.EffectExtension):
             "-filter-iterations",
             str(opt.filter_iterations),
         ]
-        background = opt.background_color.strip().lstrip("#")
+        background = self.background_hex()
         if background:
             args += ["-background-color", background]
         return args

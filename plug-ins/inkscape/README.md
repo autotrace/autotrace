@@ -13,21 +13,41 @@ original image is kept below as a reference by default.
 
 Unlike Inkscape's built-in *Trace Bitmap* (which needs Inkscape itself to have
 been compiled `--with-autotrace`, something many distribution builds skip),
-this extension drives the **`autotrace` command-line program**. So it works
-against any installed AutoTrace, including the 0.40.x series, with no
-dependency on the GObject-introspection bindings. When those bindings are
-widely installed it can move to an in-memory pipeline like the
-[GIMP 3 plug-in](../gimp/README.md).
+this extension talks to AutoTrace directly, through one of two back ends it
+picks automatically per run:
+
+- **In memory, through the GObject-Introspection bindings**
+  (`gi.repository.Autotrace`), the same way the
+  [GIMP 3 plug-in](../gimp/README.md) works: the pixels go straight to the
+  library and come back as SVG, with no temporary file and no need for the
+  `autotrace` program to be installed. This needs an AutoTrace built with
+  `--enable-introspection` (its typelib ships from **0.50.0** on) and Pillow,
+  so it is an optional fast path.
+- **The `autotrace` command-line program**, used whenever the bindings aren't
+  importable. This works against any installed AutoTrace, including the 0.40.x
+  series, which ships no typelib.
+
+Both back ends honour the same options and produce the same paths, so a
+document traces identically whichever one runs.
 
 ## Requirements
 
+At least one of the two back ends must be available:
+
+- **The GObject-Introspection fast path** needs an AutoTrace built with
+  `--enable-introspection` (0.50.0 and later), its GI typelib on the usual
+  search path, and **[Pillow](https://python-pillow.org/)** (`python3-pil`) to
+  unpack the pixels. 16-bit and float images fall through to the CLI path,
+  which scales them down at full precision.
+- **The CLI fallback** needs the **`autotrace`** program on your `PATH`. Pillow
+  is optional here: when present the image is converted to PNG first, so
+  formats such as JPEG, GIF or WebP work even against an AutoTrace built
+  without ImageMagick; without it, the image is passed as-is (PNG always works;
+  the rest need an ImageMagick-enabled AutoTrace).
+
+In every case:
+
 - **Inkscape 1.x** (tested with 1.4).
-- The **`autotrace`** program on your `PATH`.
-- Optional: **[Pillow](https://python-pillow.org/)** (`python3-pil`). When it is
-  present the extension converts the image to PNG first, so formats such as
-  JPEG, GIF or WebP work even against an AutoTrace built without ImageMagick.
-  Without Pillow, the image is passed to AutoTrace as-is (PNG always works; the
-  rest need an ImageMagick-enabled AutoTrace).
 
 ## Installation
 
