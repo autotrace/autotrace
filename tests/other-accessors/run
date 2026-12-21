@@ -1,0 +1,28 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Unit test for the layout-independent C accessors (issue #566).  The helper is
+# built by "make check" next to the autotrace program; it builds a bitmap with
+# at_bitmap_new_from_data(), traces it, and checks that the at_splines_*
+# accessor functions return exactly what the AT_SPLINE_* struct macros do.  It
+# needs no input files.
+
+. "`dirname "$0"`/../functions"
+
+helper=`dirname "\`get_autotrace\`"`/tests/helpers/accessors-test
+test -x "$helper" || test -x "$helper.exe" || skip "helper program not built"
+
+DIR=$1
+
+"$helper" > $DIR/out.log 2>&1
+RESULT=$?
+
+if [ $RESULT -eq 0 ]; then
+    rm -f $DIR/out.log
+    ok
+else
+    fail "`cat $DIR/out.log | tr '\n' ' '`"
+fi

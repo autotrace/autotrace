@@ -209,7 +209,7 @@ ACLOCAL_AMFLAGS = -I m4
 check_PROGRAMS = tests/helpers/read-missing tests/helpers/log-level \
 		 tests/helpers/inkscape-calls tests/helpers/gerror \
 		 tests/helpers/cdt-test tests/helpers/chordal-axis-test \
-		 tests/helpers/centerline-cat-test
+		 tests/helpers/centerline-cat-test tests/helpers/accessors-test
 tests_helpers_cdt_test_SOURCES = tests/helpers/cdt-test.c
 tests_helpers_cdt_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_cdt_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
@@ -219,6 +219,9 @@ tests_helpers_chordal_axis_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_centerline_cat_test_SOURCES = tests/helpers/centerline-cat-test.c
 tests_helpers_centerline_cat_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_centerline_cat_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
+tests_helpers_accessors_test_SOURCES = tests/helpers/accessors-test.c
+tests_helpers_accessors_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
+tests_helpers_accessors_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
 tests_helpers_read_missing_SOURCES = tests/helpers/read-missing.c
 tests_helpers_read_missing_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_read_missing_LDADD = libautotrace.la $(GLIB2_LIBS)
@@ -239,7 +242,9 @@ dist-hook:
 	  rm -rf .deps .libs .dirstamp *.o read-missing read-missing.exe \
 	    log-level log-level.exe inkscape-calls inkscape-calls.exe \
 	    gerror gerror.exe cdt-test cdt-test.exe \
-	    chordal-axis-test chordal-axis-test.exe
+	    chordal-axis-test chordal-axis-test.exe \
+	    centerline-cat-test centerline-cat-test.exe \
+	    accessors-test accessors-test.exe
 
 check-local:
 	AUTOTRACE="$(abs_builddir)/$(bin_PROGRAMS)" $(srcdir)/tests/runtests.sh

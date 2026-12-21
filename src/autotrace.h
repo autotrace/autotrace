@@ -494,6 +494,17 @@ at_bitmap *at_bitmap_read(at_bitmap_reader *reader, gchar *filename, at_input_op
 at_bitmap *at_bitmap_new(unsigned short width, unsigned short height, unsigned int planes);
 at_bitmap *at_bitmap_copy(const at_bitmap *src);
 
+/* Build a bitmap from a caller-owned pixel buffer: WIDTH x HEIGHT pixels,
+   PLANES bytes per pixel (1 = grey or 3 = RGB -- the plane counts the tracer
+   accepts; quantize() and despeckle() reject any other), stored row-major with
+   no padding, so DATA is WIDTH*HEIGHT*PLANES bytes long.  DATA is copied, so
+   the caller keeps ownership of it; free the result with at_bitmap_free.
+   Returns NULL if DATA is NULL, PLANES is not 1 or 3, or WIDTH*HEIGHT is 0.
+   This saves a client filling the at_bitmap members by hand, so its code need
+   not depend on the struct layout (issue #566). */
+at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, unsigned int planes,
+                                   const unsigned char *data);
+
 /* We have to export functions that supports internal datum
    access. Such functions might be useful for
    at_bitmap_new user. */
@@ -509,7 +520,8 @@ void at_bitmap_free(at_bitmap *bitmap);
 /* --------------------------------------------------------------------- *
  * Spline related
  *
- * TODO: internal data access
+ * Layout-independent access to a trace result is further down, under
+ * "Reading a trace result without the struct layout" (issue #566).
  * --------------------------------------------------------------------- */
 /* at_splines_new
 
@@ -556,6 +568,56 @@ at_splines_type *at_splines_new_full(at_bitmap *bitmap, at_fitting_opts_type *op
 void at_splines_write(at_spline_writer *writer, FILE *writeto, gchar *file_name,
                       at_output_opts_type *opts, at_splines_type *splines, at_msg_func msg_func,
                       gpointer msg_data);
+
+/* --- Reading a trace result without the struct layout (issue #566) ---------
+ *
+ * These accessors let a client walk a trace result (an at_splines_type, the
+ * return of at_splines_new / at_splines_trace) without reading at_spline_*
+ * struct members or the AT_SPLINE_* macros in output.h, so its code does not
+ * depend on the layout of those public structs.  A result holds OUTLINEs
+ * (filled regions, or open strokes for a centreline trace); each outline holds
+ * SPLINEs; each spline holds four control points, index 0..3.  OUTLINE and
+ * SPLINE arguments count from 0.  An out-of-range index yields 0, FALSE or a
+ * zeroed value rather than an error; a NULL SPLINES is a programmer error (it
+ * warns through g_critical and returns the same empty value).
+ * --------------------------------------------------------------------- */
+
+/* The bounding box of the whole result, in pixels (the traced bitmap's size).
+   WIDTH and/or HEIGHT may be NULL when that dimension isn't wanted. */
+void at_splines_get_size(const at_splines_type *splines, unsigned short *width,
+                         unsigned short *height);
+
+/* TRUE for a centreline trace (-centerline / -centerline-method), whose
+   outlines are open strokes rather than filled regions. */
+gboolean at_splines_is_centerline(const at_splines_type *splines);
+
+/* The number of outlines in the result. */
+unsigned at_splines_output_count(const at_splines_type *splines);
+
+/* The fill colour of outline OUTLINE (a zeroed colour if OUTLINE is out of
+   range). */
+at_color at_splines_output_color(const at_splines_type *splines, unsigned outline);
+
+/* Whether outline OUTLINE is an open path (a stroke, not a closed region) and
+   whether its points wind clockwise. */
+gboolean at_splines_output_is_open(const at_splines_type *splines, unsigned outline);
+gboolean at_splines_output_is_clockwise(const at_splines_type *splines, unsigned outline);
+
+/* The number of splines in outline OUTLINE (0 if OUTLINE is out of range). */
+unsigned at_splines_spline_count(const at_splines_type *splines, unsigned outline);
+
+/* The degree of spline SPLINE in outline OUTLINE.  AT_LINEARTYPE / QUADRATIC /
+   CUBIC are Bezier splines using that many of the control points; AT_CIRCLETYPE
+   and AT_ELLIPSETYPE are arc tags whose points are packed, not Bezier controls
+   (see the at_polynomial_degree comment).  0 if OUTLINE or SPLINE is out of
+   range. */
+at_polynomial_degree at_splines_spline_degree(const at_splines_type *splines, unsigned outline,
+                                              unsigned spline);
+
+/* Control point POINT (0..3) of spline SPLINE in outline OUTLINE (a zeroed
+   coordinate if any index is out of range). */
+at_real_coord at_splines_spline_point(const at_splines_type *splines, unsigned outline,
+                                      unsigned spline, unsigned point);
 
 /* The same as at_bitmap_read, at_splines_new_full and at_splines_write,
    but they report a failure through ERROR, in the AT_ERROR domain, as
