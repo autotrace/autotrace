@@ -25,7 +25,13 @@
    A pixel staircase deviates about a pixel from the true edge, so this folds
    each staircase into one straight run -- without it the chordal axis of a
    diagonal stroke ladders into a double line -- while real corners, which
-   deviate much more, are kept and the fitter smooths the rest. */
+   deviate much more, are kept and the fitter smooths the rest.
+
+   A corpus sweep over 1.0..3.0 settled on 1.5: below about 1.25 a staircase is
+   left half-folded and ladders the axis (and stray specks climb), while 2.5 and
+   above begin collapsing thin features.  Between those, the value trades a small
+   bounded loss of fidelity for markedly fewer stray specks and nodes; 1.5 is the
+   cleaner end of that trade. */
 #define CAT_SIMPLIFY_EPSILON 1.5
 
 /* Perpendicular distance from PTS[idx[k]] to the line through its arc ends. */
