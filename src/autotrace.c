@@ -260,6 +260,28 @@ at_bitmap *at_bitmap_new(unsigned short width, unsigned short height, unsigned i
   return bitmap;
 }
 
+at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, unsigned int planes,
+                                   const unsigned char *data)
+{
+  at_bitmap *bitmap;
+  gsize size = (gsize)width * height * planes;
+
+  g_return_val_if_fail(data != NULL, NULL);
+  /* Only the plane counts the tracer handles: quantize() (src/median.c) and
+     despeckle() (src/despeckle.c), which the default options run, reject
+     anything but 1 (grey) or 3 (RGB) with a fatal error.  Fail here, at the
+     call the client controls, rather than deep inside the trace. */
+  g_return_val_if_fail(planes == 1 || planes == 3, NULL);
+  if (size == 0)
+    return NULL;
+
+  bitmap = at_bitmap_new(width, height, planes);
+  if (bitmap == NULL)
+    return NULL;
+  memcpy(bitmap->bitmap, data, size);
+  return bitmap;
+}
+
 at_bitmap *at_bitmap_copy(const at_bitmap *src)
 {
   at_bitmap *dist;
@@ -893,6 +915,101 @@ void at_splines_free(at_splines_type *splines)
   if (splines->background_color)
     at_color_free(splines->background_color);
   g_free(splines);
+}
+
+/* --- Reading a trace result without the struct layout (issue #566) --------- */
+
+/* The outline at OUTLINE, or NULL if SPLINES is NULL or OUTLINE is past its
+   end.  Callers above have already rejected a NULL SPLINES with g_critical. */
+static const at_spline_list_type *at_output_at(const at_splines_type *splines, unsigned outline)
+{
+  if (splines == NULL || outline >= splines->length)
+    return NULL;
+  return &splines->data[outline];
+}
+
+void at_splines_get_size(const at_splines_type *splines, unsigned short *width,
+                         unsigned short *height)
+{
+  g_return_if_fail(splines != NULL);
+  if (width)
+    *width = splines->width;
+  if (height)
+    *height = splines->height;
+}
+
+gboolean at_splines_is_centerline(const at_splines_type *splines)
+{
+  g_return_val_if_fail(splines != NULL, FALSE);
+  return splines->centerline;
+}
+
+unsigned at_splines_output_count(const at_splines_type *splines)
+{
+  g_return_val_if_fail(splines != NULL, 0);
+  return splines->length;
+}
+
+at_color at_splines_output_color(const at_splines_type *splines, unsigned outline)
+{
+  at_color zero = {0, 0, 0};
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, zero);
+  o = at_output_at(splines, outline);
+  return o ? o->color : zero;
+}
+
+gboolean at_splines_output_is_open(const at_splines_type *splines, unsigned outline)
+{
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, FALSE);
+  o = at_output_at(splines, outline);
+  return o ? o->open : FALSE;
+}
+
+gboolean at_splines_output_is_clockwise(const at_splines_type *splines, unsigned outline)
+{
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, FALSE);
+  o = at_output_at(splines, outline);
+  return o ? o->clockwise : FALSE;
+}
+
+unsigned at_splines_spline_count(const at_splines_type *splines, unsigned outline)
+{
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, 0);
+  o = at_output_at(splines, outline);
+  return o ? o->length : 0;
+}
+
+at_polynomial_degree at_splines_spline_degree(const at_splines_type *splines, unsigned outline,
+                                              unsigned spline)
+{
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, 0);
+  o = at_output_at(splines, outline);
+  if (o == NULL || spline >= o->length)
+    return 0;
+  return o->data[spline].degree;
+}
+
+at_real_coord at_splines_spline_point(const at_splines_type *splines, unsigned outline,
+                                      unsigned spline, unsigned point)
+{
+  at_real_coord zero = {0.0f, 0.0f, 0.0f};
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, zero);
+  o = at_output_at(splines, outline);
+  if (o == NULL || spline >= o->length || point >= 4)
+    return zero;
+  return o->data[spline].v[point];
 }
 
 const char *at_version(gboolean long_format)
