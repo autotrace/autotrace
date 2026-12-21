@@ -109,6 +109,11 @@ def trace(procedure, run_mode, image, drawables, config, data):
         # Trace in-process through the GObject API.
         Gimp.progress_init(_("AutoTrace: tracing\u2026"))
         Autotrace.init()
+        # Match the autotrace program's init_logging(): set a log level and
+        # enable message filtering.  Without it libautotrace's fitting stage
+        # runs single-threaded (fit.c n_threads() returns 1 unless a level is
+        # set) and formats per-point debug messages only to discard them.
+        Autotrace.set_log_level(GLib.LogLevelFlags.LEVEL_WARNING)
         bitmap = Autotrace.Bitmap.new(width, height, 3, GLib.Bytes.new(pixels))
         result = Autotrace.trace(bitmap, opts, None, _on_progress, None)
         svg = result.to_bytes("svg").get_data()
