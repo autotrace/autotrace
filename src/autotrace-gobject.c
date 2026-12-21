@@ -12,10 +12,12 @@
    at_bitmap / at_spline_list_array_type objects behind a cast; these two macros
    name the conversion. */
 
-/* open_memstream() is POSIX.1-2008; under -std=c17 its declaration is hidden
-   unless we ask for the POSIX API before the first system header. */
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
+/* open_memstream() is POSIX.1-2008 and fopencookie() is a GNU extension; under
+   -std=c17 both declarations are hidden unless we ask for the API before the
+   first system header.  _GNU_SOURCE is a superset of _POSIX_C_SOURCE 200809L,
+   so it keeps open_memstream() visible too. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
 #endif
 
 #include "config.h"
@@ -23,6 +25,7 @@
 #include "autotrace-gobject.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -371,6 +374,52 @@ void autotrace_result_free(AutotraceResult *result)
 
 G_DEFINE_BOXED_TYPE(AutotraceResult, autotrace_result, autotrace_result_copy, autotrace_result_free)
 
+#ifdef HAVE_FOPENCOOKIE
+/* A growable in-memory sink for fopencookie().  Unlike open_memstream(), which
+   on glibc truncates silently when its buffer cannot be grown (realloc returns
+   NULL) and leaves neither ferror() nor fflush() able to report it, this owns
+   the buffer and records the allocation failure in `oom`, so a short serialise
+   is always detected -- see autotrace_result_to_bytes(). */
+typedef struct {
+  char *buf;
+  size_t len, cap;
+  gboolean oom;
+} mem_sink;
+
+static ssize_t mem_sink_write(void *cookie, const char *data, size_t size)
+{
+  mem_sink *s = cookie;
+  if (s->oom)
+    return -1;
+  if (size > SIZE_MAX - s->len) { /* would overflow the length */
+    s->oom = TRUE;
+    errno = ENOMEM;
+    return -1;
+  }
+  if (s->len + size > s->cap) {
+    size_t cap = s->cap ? s->cap : 4096;
+    while (cap < s->len + size) {
+      if (cap > SIZE_MAX / 2) {
+        cap = s->len + size; /* final step: no doubling headroom left */
+        break;
+      }
+      cap *= 2;
+    }
+    char *nb = g_try_realloc(s->buf, cap);
+    if (nb == NULL) {
+      s->oom = TRUE;
+      errno = ENOMEM;
+      return -1;
+    }
+    s->buf = nb;
+    s->cap = cap;
+  }
+  memcpy(s->buf + s->len, data, size);
+  s->len += size;
+  return (ssize_t)size;
+}
+#endif
+
 /**
  * autotrace_result_to_bytes:
  * @result: a trace result
@@ -394,7 +443,44 @@ GBytes *autotrace_result_to_bytes(AutotraceResult *result, const gchar *format, 
 
   gchar *name = g_strconcat("image.", format, NULL);
 
-#ifdef HAVE_OPEN_MEMSTREAM
+#if defined(HAVE_FOPENCOOKIE)
+  /* Serialise to a growing memory buffer we own.  When the buffer cannot be
+     grown, mem_sink_write() returns -1, which sets the stream's error
+     indicator, so the fflush()/ferror() guard inside at_splines_write_with_error()
+     reports the failure -- the same guard that glibc's open_memstream() defeats
+     by truncating silently without setting ferror().  mem_sink.oom is a second,
+     independent check in case a libc does not propagate the short write. */
+  mem_sink sink = {NULL, 0, 0, FALSE};
+  cookie_io_functions_t io = {NULL, mem_sink_write, NULL, NULL};
+  FILE *fp = fopencookie(&sink, "w", io);
+  if (fp == NULL) {
+    g_set_error(error, AT_ERROR, AT_ERROR_FAILED, "cannot open a memory stream: %s",
+                g_strerror(errno));
+    g_free(name);
+    g_free(sink.buf);
+    return NULL;
+  }
+
+  gboolean ok =
+      at_splines_write_with_error(writer, fp, name, NULL, AT_SPLINES(result), NULL, NULL, error);
+  g_free(name);
+
+  /* fclose() flushes any buffered data through mem_sink_write() first. */
+  if (fclose(fp) != 0 && ok) {
+    g_set_error(error, AT_ERROR, AT_ERROR_FAILED, "cannot serialise the trace: %s",
+                g_strerror(errno));
+    ok = FALSE;
+  }
+  if (ok && sink.oom) {
+    g_set_error_literal(error, AT_ERROR, AT_ERROR_FAILED, "out of memory serialising the trace");
+    ok = FALSE;
+  }
+  if (!ok) {
+    g_free(sink.buf);
+    return NULL;
+  }
+  return g_bytes_new_take(sink.buf, sink.len);
+#elif defined(HAVE_OPEN_MEMSTREAM)
   /* Serialise straight to a growing memory buffer: no temporary file. */
   char *buffer = NULL;
   size_t size = 0;
