@@ -20,8 +20,8 @@ platform where libautotrace and its typelib are installed.
 
 - GIMP 3 (tested against 3.2) with its Python/GObject-Introspection support.
 - libautotrace built and installed **with introspection** (`./configure
-  --enable-introspection`), which provides `Autotrace-4.0.typelib` and the
-  shared library it names (`libautotrace.so.4`).
+  --enable-introspection`), which provides `Autotrace-5.0.typelib` and the
+  shared library it names (`libautotrace.so.5`).
 
 ## Installing
 
@@ -47,8 +47,8 @@ LD_LIBRARY_PATH=/path/to/build/.libs \
 gimp
 ```
 
-(where the build directory holds `Autotrace-4.0.typelib` and `.libs` holds
-`libautotrace.so.4`). Restart GIMP after installing so it re-queries plug-ins.
+(where the build directory holds `Autotrace-5.0.typelib` and `.libs` holds
+`libautotrace.so.5`). Restart GIMP after installing so it re-queries plug-ins.
 
 ## Using
 
