@@ -54,7 +54,7 @@ class AutoTrace(inkex.EffectExtension):
     # GObject-Introspection namespace version.  It follows the library soname
     # (LT_CURRENT - LT_AGE in configure.ac), so it bumps only at an incompatible
     # release; keep it in step with the GIMP plug-in's require_version().
-    GI_VERSION = "4.0"
+    GI_VERSION = "5.0"
 
     def __init__(self):
         super().__init__()

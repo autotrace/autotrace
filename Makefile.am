@@ -264,11 +264,11 @@ libautotrace_la_LIBADD += $(GIO_LIBS)
 AM_CPPFLAGS += $(GIO_CFLAGS)
 
 # The namespace version rides the soname major (AUTOTRACE_API_VERSION, derived
-# in configure.ac from LT_CURRENT - LT_AGE): "Autotrace-4.0" today, and it turns
-# into "5.0" on its own when the 0.50.0 release commit bumps the soname.  The
-# value lives only in that one derived variable, so there is no versioned
-# makefile variable to churn.  Custom rules (rather than Makefile.introspection)
-# keep the version out of the variable names.
+# in configure.ac from LT_CURRENT - LT_AGE): "Autotrace-5.0" today, and it rises
+# on its own whenever a release commit bumps the soname.  The value lives only
+# in that one derived variable, so there is no versioned makefile variable to
+# churn.  Custom rules (rather than Makefile.introspection) keep the version out
+# of the variable names.
 autotrace_gir = Autotrace-@AUTOTRACE_API_VERSION@.gir
 autotrace_typelib = Autotrace-@AUTOTRACE_API_VERSION@.typelib
 

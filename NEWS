@@ -1,3 +1,56 @@
+What's new in AutoTrace 0.50.0?
+This release changes the library's interface.  It is libautotrace.so.5 and
+is not API- or ABI-compatible with 0.40 (libautotrace.so.4): public
+structures gained members -- new fitting and output options and a new
+centerline-method enum -- and new functions were added.  Rebuild clients
+against the new headers.  A client that avoids the struct layout, through
+the new C accessors or the GObject-Introspection bindings below, needs no
+source change.
+
+Library and bindings:
+- a GObject-Introspection API.  libautotrace now ships a typelib
+  (Autotrace-5.0) when built with --enable-introspection, so Python,
+  JavaScript and other GI consumers can trace in memory without the
+  autotrace program.  The namespace version follows the soname (#355).
+- C accessor functions, so a plain-C client need not depend on the public
+  struct layout: build a bitmap from a pixel buffer with
+  at_bitmap_new_from_data(), and walk a trace result through the
+  at_splines_* getters instead of the at_spline_* macros (#566).
+- autotrace_result_to_bytes() serialises in memory instead of through a
+  temporary file, and reports a truncated serialisation rather than
+  returning silently short output (#549, #562).
+
+Tracing:
+- a new centerline method, the Chordal Axis Transform, selected with
+  -centerline-method cat.  It gives a cleaner skeleton than the default
+  thinner at dense junctions and traces a bar's true midline; the classic
+  thinner stays the default (#350).
+- -centerline-clean snaps away the anti-aliasing fringe before a centerline
+  trace (#350).
+- -recognize-lines straightens nearly-straight edges and squares up ones
+  near the axes; -recognize-arcs replaces a circular or elliptical outline
+  with a single arc (#349).
+- -centerline now hints to reduce the colour count when it meets a
+  many-colour image (#350).
+
+Output formats:
+- WMF, a 16-bit Windows Metafile writer (#352).
+- -dxf-splines writes R13 SPLINE entities, so curves stay curves in DXF
+  instead of being flattened to polylines (#352).
+- .svgz, gzip-compressed SVG output (#352).
+- -compress writes /FlateDecode-compressed PDF (#352).
+
+Plug-ins (shipped in the source tree, installed by hand):
+- a GIMP 3 plug-in that traces the active drawable through the GObject API,
+  fully in memory, and imports the result as editable paths.  Copy it into
+  GIMP's plug-in directory as described in plug-ins/gimp/README.md (#355).
+- an AutoTrace extension for Inkscape: a Trace Bitmap-style effect that
+  vectorises a placed raster, using the GObject bindings in memory when
+  they are available and falling back to the autotrace program otherwise.
+  Copy it into Inkscape's extensions directory as described in
+  plug-ins/inkscape/README.md (#563, #565).
+
+
 What's new in AutoTrace 0.40.1?
 This release fixes the Windows installer only.  The library is unchanged
 from 0.40.0 (still libautotrace.so.4), and the source builds identically;

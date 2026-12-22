@@ -31,7 +31,7 @@ from gi.repository import Gio  # noqa: E402
 from gi.repository import GLib  # noqa: E402
 from gi.repository import GObject  # noqa: E402
 
-gi.require_version("Autotrace", "4.0")
+gi.require_version("Autotrace", "5.0")
 from gi.repository import Autotrace  # noqa: E402
 
 ERROR_DOMAIN = GLib.quark_from_string("autotrace-gimp")
