@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.50.0\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-24 19:38+0100\n"
+"POT-Creation-Date: 2026-12-24 21:32+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -266,6 +266,15 @@ msgid ""
 "foreground; 0..100, default 15."
 msgstr ""
 
+#: src/autotrace.h
+msgid ""
+"palette <hex,...>: snap every pixel to the nearest colour of this fixed "
+"palette (nearest in the perceptual OKLab space) before tracing, for brand "
+"colours or a limited ink set; the value is a comma-separated list of RRGGBB "
+"hex colours.  -palette-file reads the same list from a file.  Default: no "
+"palette."
+msgstr ""
+
 #: src/color.c
 #, c-format
 msgid "color string is too short: %s"
@@ -307,6 +316,10 @@ msgstr ""
 #: src/main.c
 #, c-format
 msgid "Dimension must be positive: '%s'"
+msgstr ""
+
+#: src/main.c
+msgid "palette has no colours"
 msgstr ""
 
 #: src/main.c

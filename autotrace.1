@@ -56,6 +56,10 @@ autotrace \- converts bitmap image data into vector graphics
 .IR " file" ]
 .RB [ \-output-format
 .IR " format" ]
+.RB [ \-palette
+.IR " hex,..." ]
+.RB [ \-palette-file
+.IR " file" ]
 .RB [ \-preserve-width ]
 .RB [ \-preset
 .IR " name" ]
@@ -288,6 +292,31 @@ The supported output formats are determined when the application is built
 and depend upon the availability of other software (the
 .B \-list-output-formats
 command can be used to determine which are supported locally).
+.TP
+.BI \-palette " hex,..."
+Snap every pixel to the nearest colour of a fixed palette before tracing, so
+the drawing is mapped onto brand colours or a limited ink or vinyl set.  The
+nearest colour is measured in the perceptual OKLab colour space, where
+distance matches how different two colours look.  The value is a
+comma\-separated list of
+.I RRGGBB
+hexadecimal colours, for example FF0000,00FF00,0000FF.  A greyscale image
+takes each nearest entry's luminance, since it cannot hold an arbitrary
+colour.  Because the output must use only the palette's colours, a palette
+takes precedence over the colour synthesis of
+.B \-color-count
+and
+.BR \-gradients ,
+which are skipped while it is active.  Default: no palette.
+.TP
+.BI \-palette-file " file"
+Read the
+.B \-palette
+list from
+.IR file :
+one
+.I RRGGBB
+hexadecimal colour per line, with blank lines and #\-comments ignored.
 .TP
 .B \-preserve-width
 Whether to preserve line width prior to thinning.

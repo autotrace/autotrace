@@ -381,6 +381,12 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     a <filename> of -, is standard output.\n\n\
 -output-format <format>: use format <format> for the output file. Available formats:\n\
     %s\n\n\
+-palette <hex,...>: snap every pixel to the nearest colour of this fixed\n\
+    palette (nearest in the perceptual OKLab space) before tracing, for brand\n\
+    colours or a limited ink set.  The value is a comma-separated list of\n\
+    RRGGBB hex colours, for example FF0000,00FF00,0000FF.  Default: none.\n\n\
+-palette-file <filename>: read the -palette list from <filename>: one RRGGBB\n\
+    hex colour per line, blank lines and #-comments ignored.\n\n\
 -preserve-width: preserve line width prior to thinning.\n\n\
 -preset <name>: start from the options of the preset <name>, one of\n\
     lineart, logo, photo and scan (see -list-presets).  It applies before\n\
@@ -424,6 +430,58 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     For example, -W 10.5cm.\n\n\
 -width-weight-factor <real>: weight factor for fitting the linewidth.\n\n\
 "
+
+/* Parse a comma- or whitespace-separated list of RRGGBB hex colours into
+   OPTS->palette / OPTS->palette_count, replacing any previous palette.  Dies
+   (FATAL) on a malformed entry or an empty list (issue #580).  */
+static void set_palette_from_list(at_fitting_opts_type *opts, const char *list)
+{
+  gchar **tokens = g_strsplit_set(list, ", \t\n\r", -1);
+  at_color *pal = NULL;
+  unsigned n = 0, i;
+
+  for (i = 0; tokens[i] != NULL; i++) {
+    g_autoptr(GError) error = NULL;
+    at_color *c;
+
+    if (tokens[i][0] == '\0') /* empty field between adjacent separators */
+      continue;
+    c = at_color_parse(tokens[i], &error);
+    if (error)
+      FATAL("%s", error->message);
+    pal = g_renew(at_color, pal, n + 1);
+    pal[n++] = *c;
+    at_color_free(c);
+  }
+  g_strfreev(tokens);
+  if (n == 0)
+    FATAL(_("palette has no colours"));
+  g_free(opts->palette);
+  opts->palette = pal;
+  opts->palette_count = n;
+}
+
+/* As set_palette_from_list(), reading the list from PATH: one colour a line,
+   with blank lines and #-to-end-of-line comments ignored.  */
+static void set_palette_from_file(at_fitting_opts_type *opts, const char *path)
+{
+  g_autoptr(GError) error = NULL;
+  gchar *contents = NULL;
+  gchar *p;
+
+  if (!g_file_get_contents(path, &contents, NULL, &error))
+    FATAL("%s", error->message);
+  /* Blank out #-comments so only colours reach set_palette_from_list().  */
+  for (p = contents; *p != '\0'; p++) {
+    if (*p == '#')
+      while (*p != '\0' && *p != '\n')
+        *p++ = ' ';
+    if (*p == '\0')
+      break;
+  }
+  set_palette_from_list(opts, contents);
+  g_free(contents);
+}
 
 /* We return the name of the image to process.  */
 
@@ -469,6 +527,8 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"noise-removal", 1, 0, 0},
                                   {"output-file", 1, 0, 0},
                                   {"output-format", 1, 0, 0},
+                                  {"palette", 1, 0, 0},
+                                  {"palette-file", 1, 0, 0},
                                   {"preserve-width", 0, 0, 0},
                                   {"preset", 1, 0, 0},
                                   {"recognize-lines", 0, 0, 0},
@@ -692,6 +752,12 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("adaptive-threshold-sensitivity"))
       fitting_opts->adaptive_threshold_sensitivity = parse_real(optarg);
+
+    else if (ARGUMENT_IS("palette"))
+      set_palette_from_list(fitting_opts, optarg);
+
+    else if (ARGUMENT_IS("palette-file"))
+      set_palette_from_file(fitting_opts, optarg);
 
     else if (ARGUMENT_IS("snap-antialiasing"))
       fitting_opts->snap_antialiasing = TRUE;

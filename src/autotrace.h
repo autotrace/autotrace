@@ -313,6 +313,15 @@ struct _at_fitting_opts_type {
      "below the local mean (as a percentage) a pixel must be to count as "                         \
      "foreground; 0..100, default 15.")
   gfloat adaptive_threshold_sensitivity;
+
+#define at_doc__palette                                                                            \
+  N_("palette <hex,...>: snap every pixel to the nearest colour of this fixed "                    \
+     "palette (nearest in the perceptual OKLab space) before tracing, for "                        \
+     "brand colours or a limited ink set; the value is a comma-separated list "                    \
+     "of RRGGBB hex colours.  -palette-file reads the same list from a file.  "                    \
+     "Default: no palette.")
+  at_color *palette;
+  unsigned palette_count;
 };
 
 struct _at_input_opts_type {
