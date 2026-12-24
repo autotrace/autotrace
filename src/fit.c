@@ -504,6 +504,9 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.gradients = FALSE;
   fitting_opts.recognize_lines = FALSE;
   fitting_opts.recognize_arcs = FALSE;
+  fitting_opts.adaptive_threshold = FALSE;
+  fitting_opts.adaptive_threshold_window = 0;
+  fitting_opts.adaptive_threshold_sensitivity = (gfloat)15.0;
 
   return (fitting_opts);
 }

@@ -130,6 +130,8 @@ libautotrace_la_SOURCES =\
 		src/despeckle.h \
 		src/smooth.c \
 		src/smooth.h \
+		src/binarize.c \
+		src/binarize.h \
 		src/subpixel.c \
 		src/subpixel.h \
 		src/gradient.c \

@@ -11,6 +11,11 @@
 autotrace \- converts bitmap image data into vector graphics
 .SH SYNOPSIS
 .B autotrace
+.RB [ \-adaptive-threshold ]
+.RB [ \-adaptive-threshold-window
+.IR " int" ]
+.RB [ \-adaptive-threshold-sensitivity
+.IR " real" ]
 .RB [ \-background-color
 .IR " hexvalue" ]
 .RB [ \-centerline ]
@@ -86,6 +91,21 @@ or
 .BR \- .
 Any unambiguous abbreviation can be used for the option name.
 Option names and values can be separated with either a space or equal sign (=).
+.TP
+.B \-adaptive-threshold
+Binarise the image to black and white with a local (Bradley\-Roth) threshold
+before tracing, so scanned or unevenly\-lit line art traces cleanly where a
+single global cutoff would drop faint strokes or flood shadows
+(default: don't).
+.TP
+.BI \-adaptive-threshold-window " int"
+Side length in pixels of the block whose mean each pixel is compared against
+for \-adaptive-threshold; 0 (the default) auto\-derives about 1/8 of the
+shorter image dimension.
+.TP
+.BI \-adaptive-threshold-sensitivity " real"
+For \-adaptive-threshold, how far below the local mean (as a percentage) a
+pixel must be to count as foreground; 0..100 (default: 15).
 .TP
 .BI \-background-color " hexvalue"
 Employ the color specified by the hexadecimal code

@@ -294,6 +294,25 @@ struct _at_fitting_opts_type {
      "anti-aliased art combine it with -centerline-clean, or its fringe can add "                  \
      "stray branches.  Only affects centerline.")
   at_centerline_method centerline_method;
+
+#define at_doc__adaptive_threshold                                                                 \
+  N_("adaptive-threshold: binarise the image to black and white with a local "                     \
+     "(Bradley-Roth) threshold before tracing, so scanned or unevenly-lit "                        \
+     "line art traces cleanly where a single global cutoff would drop faint "                      \
+     "strokes or flood shadows; default doesn't.")
+  gboolean adaptive_threshold;
+
+#define at_doc__adaptive_threshold_window                                                          \
+  N_("adaptive-threshold-window <unsigned>: side length in pixels of the "                         \
+     "block whose mean each pixel is compared against for -adaptive-threshold; "                   \
+     "default 0 auto-derives about 1/8 of the shorter image dimension.")
+  unsigned adaptive_threshold_window;
+
+#define at_doc__adaptive_threshold_sensitivity                                                     \
+  N_("adaptive-threshold-sensitivity <real>: for -adaptive-threshold, how far "                    \
+     "below the local mean (as a percentage) a pixel must be to count as "                         \
+     "foreground; 0..100, default 15.")
+  gfloat adaptive_threshold_sensitivity;
 };
 
 struct _at_input_opts_type {

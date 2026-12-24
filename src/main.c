@@ -295,6 +295,16 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
   You can use any unambiguous abbreviation for an option name.\n\
   You can separate option names and values with '=' or ' '.\n\
 \n\
+-adaptive-threshold: binarise the image to black and white with a local\n\
+    (Bradley-Roth) threshold before tracing, so scanned or unevenly-lit line\n\
+    art traces cleanly where a single global cutoff would drop faint strokes\n\
+    or flood shadows.  Default doesn't.\n\n\
+-adaptive-threshold-window <unsigned>: side length in pixels of the block\n\
+    whose mean each pixel is compared against for -adaptive-threshold;\n\
+    default 0 auto-derives about 1/8 of the shorter image dimension.\n\n\
+-adaptive-threshold-sensitivity <real>: for -adaptive-threshold, how far\n\
+    below the local mean (percent) a pixel must be to count as foreground;\n\
+    0..100, default 15.\n\n\
 -background-color <hexadecimal>: the color of the background that should\n\
     be ignored, for example FFFFFF; default is no background color.\n\n\
 -centerline: trace a character's centerline, rather than its outline.\n\n\
@@ -425,7 +435,10 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
   /* -W and -H share one unit; this tracks whether one was set explicitly,
      so a second, different unit is rejected rather than silently ignored.  */
   gboolean resize_unit_set = FALSE;
-  struct option long_options[] = {{"background-color", 1, 0, 0},
+  struct option long_options[] = {{"adaptive-threshold", 0, 0, 0},
+                                  {"adaptive-threshold-sensitivity", 1, 0, 0},
+                                  {"adaptive-threshold-window", 1, 0, 0},
+                                  {"background-color", 1, 0, 0},
                                   {"centerline", 0, 0, 0},
                                   {"centerline-clean", 0, 0, 0},
                                   {"centerline-method", 1, 0, 0},
@@ -670,6 +683,15 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("preset"))
       ; /* Applied by the first pass above.  */
+
+    else if (ARGUMENT_IS("adaptive-threshold"))
+      fitting_opts->adaptive_threshold = TRUE;
+
+    else if (ARGUMENT_IS("adaptive-threshold-window"))
+      fitting_opts->adaptive_threshold_window = atou(optarg);
+
+    else if (ARGUMENT_IS("adaptive-threshold-sensitivity"))
+      fitting_opts->adaptive_threshold_sensitivity = parse_real(optarg);
 
     else if (ARGUMENT_IS("snap-antialiasing"))
       fitting_opts->snap_antialiasing = TRUE;
