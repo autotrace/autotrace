@@ -605,7 +605,8 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      client's colours; median cut would shift them to histogram-bin centres
      (ff0000 -> ff0101) and defeat the exact match, so skip it then. */
   if (opts->color_count > 0 && !(opts->palette && opts->palette_count)) {
-    quantize(bitmap, opts->color_count, opts->background_color, &myQuant, &cancel, &exp);
+    quantize(bitmap, opts->color_count, opts->background_color, &myQuant,
+             opts->color_space == AT_COLOR_SPACE_OKLAB, &cancel, &exp);
     if (myQuant)
       quantize_object_free(myQuant); /* curently not used */
     FATAL_THEN_RETURN();

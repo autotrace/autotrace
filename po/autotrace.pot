@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.50.0\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-24 21:32+0100\n"
+"POT-Creation-Date: 2026-12-25 00:51+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -275,6 +275,15 @@ msgid ""
 "palette."
 msgstr ""
 
+#: src/autotrace.h
+msgid ""
+"color-space <rgb|oklab>: the colour space the -color-count quantisation "
+"measures colour distance in when it reduces the image to that many colours.  "
+"oklab groups colours by how different they look (the perceptual OKLab "
+"space); rgb uses raw channel distance.  Has no effect without -color-count.  "
+"Default: rgb."
+msgstr ""
+
 #: src/color.c
 #, c-format
 msgid "color string is too short: %s"
@@ -330,6 +339,11 @@ msgstr ""
 #: src/main.c
 #, c-format
 msgid "Unknown centerline method %s; use `rosenfeld' or `cat'"
+msgstr ""
+
+#: src/main.c
+#, c-format
+msgid "Unknown color space %s; use `rgb' or `oklab'"
 msgstr ""
 
 #: src/main.c

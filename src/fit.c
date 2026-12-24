@@ -509,6 +509,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.adaptive_threshold_sensitivity = (gfloat)15.0;
   fitting_opts.palette = NULL;
   fitting_opts.palette_count = 0;
+  fitting_opts.color_space = AT_COLOR_SPACE_RGB;
 
   return (fitting_opts);
 }

@@ -31,6 +31,11 @@ typedef struct {
 /* The OKLab coordinates of an 8-bit sRGB colour. */
 at_oklab at_srgb_to_oklab(guint8 r, guint8 g, guint8 b);
 
+/* The 8-bit sRGB colour of an OKLab coordinate, the inverse of
+   at_srgb_to_oklab().  Values outside the sRGB gamut are clamped to 0..255 per
+   channel.  Used to turn a perceptual (OKLab) average back into a colour. */
+at_color at_oklab_to_srgb(const at_oklab *o);
+
 /* The squared Euclidean distance between two OKLab colours.  Squared to skip
    the square root: it is monotonic with the distance, which is all the
    nearest-colour search needs. */

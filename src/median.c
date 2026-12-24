@@ -11,6 +11,7 @@
 #include "logreport.h"
 #include <glib.h>
 #include "quantize.h"
+#include "oklab.h"
 
 #define MAXNUMCOLORS 256
 
@@ -30,11 +31,26 @@ typedef struct {
   int Rmin, Rmax;
   int Gmin, Gmax;
   int Bmin, Bmax;
-  /* The volume (actually 2-norm) of the box */
-  int volume;
+  /* The volume of the box: for RGB the scaled 2-norm of its extent, for OKLab
+     the squared OKLab distance across its diagonal (double so both fit).  A
+     box is splittable iff its volume is greater than zero. */
+  double volume;
   /* The number of nonzero histogram cells within this box */
   long colorcount;
 } box, *boxptr;
+
+/* The OKLab coordinates of the centre of histogram cell (R, G, B).  The cell
+   indexes are PRECISION_* bits; shifting back to 8 bits and adding half a cell
+   recovers the sRGB colour the cell stands for, exactly as compute_color_rgb()
+   does. */
+static at_oklab cell_center_oklab(int R, int G, int B)
+{
+  guint8 r = (guint8)((R << R_SHIFT) + ((1 << R_SHIFT) >> 1));
+  guint8 g = (guint8)((G << G_SHIFT) + ((1 << G_SHIFT) >> 1));
+  guint8 b = (guint8)((B << B_SHIFT) + ((1 << B_SHIFT) >> 1));
+
+  return at_srgb_to_oklab(r, g, b);
+}
 
 static void zero_histogram_rgb(Histogram histogram)
 {
@@ -102,7 +118,7 @@ static boxptr find_biggest_volume(boxptr boxlist, int numboxes)
 {
   boxptr boxp;
   int i;
-  int maxv = 0;
+  double maxv = 0;
   boxptr which = 0;
 
   for (i = 0, boxp = boxlist; i < numboxes; i++, boxp++) {
@@ -115,7 +131,7 @@ static boxptr find_biggest_volume(boxptr boxlist, int numboxes)
   return which;
 }
 
-static void update_box_rgb(Histogram histogram, boxptr boxp)
+static void update_box_rgb(Histogram histogram, boxptr boxp, gboolean oklab)
 /* Shrink the min/max bounds of a box to enclose only nonzero elements, */
 /* and recompute its volume and population */
 {
@@ -207,10 +223,20 @@ have_Bmax:
    * we have to shift back to JSAMPLE units to get consistent distances;
    * after which, we scale according to the selected distance scale factors.
    */
-  dist0 = Rmax - Rmin;
-  dist1 = Gmax - Gmin;
-  dist2 = Bmax - Bmin;
-  boxp->volume = dist0 * dist0 + dist1 * dist1 + dist2 * dist2;
+  if (oklab) {
+    /* Perceptual spread: the squared OKLab distance across the box diagonal.
+       It is zero only for a single-cell box (distinct sRGB cells never share
+       OKLab coordinates), so "splittable iff volume > 0" still holds, and the
+       box that looks the most varied is split first. */
+    at_oklab lo = cell_center_oklab(Rmin, Gmin, Bmin);
+    at_oklab hi = cell_center_oklab(Rmax, Gmax, Bmax);
+    boxp->volume = at_oklab_distance2(&lo, &hi);
+  } else {
+    dist0 = Rmax - Rmin;
+    dist1 = Gmax - Gmin;
+    dist2 = Bmax - Bmin;
+    boxp->volume = dist0 * dist0 + dist1 * dist1 + dist2 * dist2;
+  }
 
   /* Now scan remaining volume of box and compute population */
   ccount = 0;
@@ -226,7 +252,8 @@ have_Bmax:
   boxp->colorcount = ccount;
 }
 
-static int median_cut_rgb(Histogram histogram, boxptr boxlist, int numboxes, int desired_colors)
+static int median_cut_rgb(Histogram histogram, boxptr boxlist, int numboxes, int desired_colors,
+                          gboolean oklab)
 /* Repeatedly select and split the largest box until we have enough boxes */
 {
   int n, lb;
@@ -253,19 +280,49 @@ static int median_cut_rgb(Histogram histogram, boxptr boxlist, int numboxes, int
      * Current algorithm: longest scaled axis.
      * See notes in update_box about scaling distances.
      */
-    R = b1->Rmax - b1->Rmin;
-    G = b1->Gmax - b1->Gmin;
-    B = b1->Bmax - b1->Bmin;
     /* We want to break any ties in favor of green, then red, blue last.
      */
-    cmax = G;
-    n = 1;
-    if (R > cmax) {
-      cmax = R;
-      n = 0;
-    }
-    if (B > cmax) {
-      n = 2;
+    if (oklab) {
+      /* Split the axis along which the box spreads most in OKLab, measured at
+         the box's centre so the other two axes don't tilt the comparison. */
+      int Rc = (b1->Rmax + b1->Rmin) / 2;
+      int Gc = (b1->Gmax + b1->Gmin) / 2;
+      int Bc = (b1->Bmax + b1->Bmin) / 2;
+      at_oklab p, q;
+      double spanR, spanG, spanB, cmaxd;
+
+      p = cell_center_oklab(b1->Rmin, Gc, Bc);
+      q = cell_center_oklab(b1->Rmax, Gc, Bc);
+      spanR = at_oklab_distance2(&p, &q);
+      p = cell_center_oklab(Rc, b1->Gmin, Bc);
+      q = cell_center_oklab(Rc, b1->Gmax, Bc);
+      spanG = at_oklab_distance2(&p, &q);
+      p = cell_center_oklab(Rc, Gc, b1->Bmin);
+      q = cell_center_oklab(Rc, Gc, b1->Bmax);
+      spanB = at_oklab_distance2(&p, &q);
+
+      cmaxd = spanG;
+      n = 1;
+      if (spanR > cmaxd) {
+        cmaxd = spanR;
+        n = 0;
+      }
+      if (spanB > cmaxd) {
+        n = 2;
+      }
+    } else {
+      R = b1->Rmax - b1->Rmin;
+      G = b1->Gmax - b1->Gmin;
+      B = b1->Bmax - b1->Bmin;
+      cmax = G;
+      n = 1;
+      if (R > cmax) {
+        cmax = R;
+        n = 0;
+      }
+      if (B > cmax) {
+        n = 2;
+      }
     }
     /* Choose split point along selected axis, and update box bounds.
      * Current algorithm: split at halfway point.
@@ -291,14 +348,15 @@ static int median_cut_rgb(Histogram histogram, boxptr boxlist, int numboxes, int
       break;
     }
     /* Update stats for boxes */
-    update_box_rgb(histogram, b1);
-    update_box_rgb(histogram, b2);
+    update_box_rgb(histogram, b1, oklab);
+    update_box_rgb(histogram, b2, oklab);
     numboxes++;
   }
   return numboxes;
 }
 
-static void compute_color_rgb(QuantizeObj *quantobj, Histogram histogram, boxptr boxp, int icolor)
+static void compute_color_rgb(QuantizeObj *quantobj, Histogram histogram, boxptr boxp, int icolor,
+                              gboolean oklab)
 /* Compute representative color for a box, put it in colormap[icolor] */
 {
   /* Current algorithm: mean weighted by pixels (not colors) */
@@ -316,6 +374,11 @@ static void compute_color_rgb(QuantizeObj *quantobj, Histogram histogram, boxptr
   guint64 Rtotal = 0;
   guint64 Gtotal = 0;
   guint64 Btotal = 0;
+  /* OKLab accumulators: the pixel-weighted mean of the box in OKLab, so the
+     representative colour is the perceptual centre rather than the RGB one. */
+  double Ltotal = 0.0;
+  double atotal = 0.0;
+  double btotal = 0.0;
 
   Rmin = boxp->Rmin;
   Rmax = boxp->Rmax;
@@ -330,20 +393,33 @@ static void compute_color_rgb(QuantizeObj *quantobj, Histogram histogram, boxptr
       for (B = Bmin; B <= Bmax; B++) {
         if ((count = *histp++) != 0) {
           total += count;
-          Rtotal += ((R << R_SHIFT) + ((1 << R_SHIFT) >> 1)) * count;
-          Gtotal += ((G << G_SHIFT) + ((1 << G_SHIFT) >> 1)) * count;
-          Btotal += ((B << B_SHIFT) + ((1 << B_SHIFT) >> 1)) * count;
+          if (oklab) {
+            at_oklab o = cell_center_oklab(R, G, B);
+            Ltotal += o.l * (double)count;
+            atotal += o.a * (double)count;
+            btotal += o.b * (double)count;
+          } else {
+            Rtotal += ((R << R_SHIFT) + ((1 << R_SHIFT) >> 1)) * count;
+            Gtotal += ((G << G_SHIFT) + ((1 << G_SHIFT) >> 1)) * count;
+            Btotal += ((B << B_SHIFT) + ((1 << B_SHIFT) >> 1)) * count;
+          }
         }
       }
     }
 
-  quantobj->cmap[icolor].r = (unsigned char)((Rtotal + (total >> 1)) / total);
-  quantobj->cmap[icolor].g = (unsigned char)((Gtotal + (total >> 1)) / total);
-  quantobj->cmap[icolor].b = (unsigned char)((Btotal + (total >> 1)) / total);
+  /* total is at least 1: every box keeps at least one nonzero cell. */
+  if (oklab) {
+    at_oklab mean = {Ltotal / (double)total, atotal / (double)total, btotal / (double)total};
+    quantobj->cmap[icolor] = at_oklab_to_srgb(&mean);
+  } else {
+    quantobj->cmap[icolor].r = (unsigned char)((Rtotal + (total >> 1)) / total);
+    quantobj->cmap[icolor].g = (unsigned char)((Gtotal + (total >> 1)) / total);
+    quantobj->cmap[icolor].b = (unsigned char)((Btotal + (total >> 1)) / total);
+  }
   quantobj->freq[icolor] = total;
 }
 
-static void select_colors_rgb(QuantizeObj *quantobj, Histogram histogram)
+static void select_colors_rgb(QuantizeObj *quantobj, Histogram histogram, gboolean oklab)
 /* Master routine for color selection */
 {
   int numboxes;
@@ -362,13 +438,13 @@ static void select_colors_rgb(QuantizeObj *quantobj, Histogram histogram)
   boxlist[0].Bmin = 0;
   boxlist[0].Bmax = (1 << PRECISION_B) - 1;
   /* Shrink it to actually-used volume and set its statistics */
-  update_box_rgb(histogram, boxlist);
+  update_box_rgb(histogram, boxlist, oklab);
   /* Perform median-cut to produce final box list */
-  numboxes = median_cut_rgb(histogram, boxlist, numboxes, desired);
+  numboxes = median_cut_rgb(histogram, boxlist, numboxes, desired, oklab);
   quantobj->actual_number_of_colors = numboxes;
   /* Compute the representative color for each box, fill colormap */
   for (i = 0; i < numboxes; i++)
-    compute_color_rgb(quantobj, histogram, boxlist + i, i);
+    compute_color_rgb(quantobj, histogram, boxlist + i, i, oklab);
 }
 
 /*
@@ -705,7 +781,7 @@ static void fill_inverse_cmap_rgb(QuantizeObj *quantobj, Histogram histogram, in
 
 /*  This is pass 1  */
 static void median_cut_pass1_rgb(QuantizeObj *quantobj, at_bitmap *image,
-                                 const at_color *ignoreColor, cancel_hook *cancel)
+                                 const at_color *ignoreColor, gboolean oklab, cancel_hook *cancel)
 {
   gsize counted = generate_histogram_rgb(quantobj->histogram, image, ignoreColor, cancel);
 
@@ -718,7 +794,7 @@ static void median_cut_pass1_rgb(QuantizeObj *quantobj, at_bitmap *image,
     quantobj->actual_number_of_colors = 0;
     return;
   }
-  select_colors_rgb(quantobj, quantobj->histogram);
+  select_colors_rgb(quantobj, quantobj->histogram, oklab);
 }
 
 static int squared_distance(int r1, int g1, int b1, int r2, int g2, int b2)
@@ -821,7 +897,7 @@ static QuantizeObj *initialize_median_cut(int num_colors)
 }
 
 void quantize(at_bitmap *image, long ncolors, const at_color *bgColor, QuantizeObj **iQuant,
-              cancel_hook *cancel, at_exception_type *exp)
+              gboolean oklab, cancel_hook *cancel, at_exception_type *exp)
 {
   QuantizeObj *quantobj;
   unsigned int spp = AT_BITMAP_PLANES(image);
@@ -836,7 +912,7 @@ void quantize(at_bitmap *image, long ncolors, const at_color *bgColor, QuantizeO
   if (iQuant) {
     if (*iQuant == NULL) {
       quantobj = initialize_median_cut(ncolors);
-      median_cut_pass1_rgb(quantobj, image, bgColor, cancel);
+      median_cut_pass1_rgb(quantobj, image, bgColor, oklab, cancel);
       /* Don't hand out a colour map that was never computed.  */
       if (cancel_requested(cancel)) {
         quantize_object_free(quantobj);
@@ -847,7 +923,7 @@ void quantize(at_bitmap *image, long ncolors, const at_color *bgColor, QuantizeO
       quantobj = *iQuant;
   } else {
     quantobj = initialize_median_cut(ncolors);
-    median_cut_pass1_rgb(quantobj, image, NULL, cancel);
+    median_cut_pass1_rgb(quantobj, image, NULL, oklab, cancel);
   }
 
   /* No colour was chosen when every pixel has the background colour: the

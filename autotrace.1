@@ -21,6 +21,8 @@ autotrace \- converts bitmap image data into vector graphics
 .RB [ \-centerline ]
 .RB [ \-color-count
 .IR " int" ]
+.RB [ \-color-space
+.IR " rgb|oklab" ]
 .RB [ \-corner-always-threshold
 .IR " angle" ]
 .RB [ \-corner-surround
@@ -127,6 +129,22 @@ the unsigned integer
 .I int
 (range: 1-256).
 The default value of 0 indicates that no color reduction is to be done.
+.TP
+.BI \-color-space " rgb|oklab"
+Colour space the
+.B \-color-count
+reduction measures colour distance in.
+.B oklab
+groups the kept colours by how different they look, using the perceptual
+OKLab space (Bj\(:orn Ottosson, 2020), so a limited palette spends its colours
+where the eye notices;
+.B rgb
+uses raw channel distance, the historical behaviour.
+Has no effect without
+.BR \-color-count .
+The default is
+.BR rgb ,
+whose output is unchanged from earlier releases.
 .TP
 .BI \-corner-always-threshold " angle"
 Consider any angle at a pixel which falls below the specified

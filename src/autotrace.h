@@ -63,6 +63,17 @@ enum _at_centerline_method {
   AT_CENTERLINE_CAT,
 };
 
+/* The colour space the -color-count median cut measures colour distance in.
+   AT_COLOR_SPACE_RGB, the default, keeps the historical weighted-RGB metric,
+   and its output is byte-for-byte what it has always been.  AT_COLOR_SPACE_OKLAB
+   chooses the reduced palette in the perceptual OKLab space (issue #580), so
+   the kept colours are spaced by how different they look rather than by raw
+   channel distance.  New spaces are added at the end.  */
+enum _at_color_space {
+  AT_COLOR_SPACE_RGB = 0,
+  AT_COLOR_SPACE_OKLAB,
+};
+
 typedef struct _at_fitting_opts_type at_fitting_opts_type;
 typedef struct _at_input_opts_type at_input_opts_type;
 typedef struct _at_output_opts_type at_output_opts_type;
@@ -74,6 +85,7 @@ typedef struct _at_spline_list_array_type at_spline_list_array_type;
 #define at_splines_type at_spline_list_array_type
 typedef enum _at_msg_type at_msg_type;
 typedef enum _at_centerline_method at_centerline_method;
+typedef enum _at_color_space at_color_space;
 typedef struct _at_gradient_stop at_gradient_stop;
 typedef struct _at_gradient at_gradient;
 
@@ -322,6 +334,14 @@ struct _at_fitting_opts_type {
      "Default: no palette.")
   at_color *palette;
   unsigned palette_count;
+
+#define at_doc__color_space                                                                        \
+  N_("color-space <rgb|oklab>: the colour space the -color-count quantisation "                    \
+     "measures colour distance in when it reduces the image to that many "                         \
+     "colours.  oklab groups colours by how different they look (the "                             \
+     "perceptual OKLab space); rgb uses raw channel distance.  Has no effect "                     \
+     "without -color-count.  Default: rgb.")
+  at_color_space color_space;
 };
 
 struct _at_input_opts_type {
