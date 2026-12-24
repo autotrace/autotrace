@@ -1,0 +1,74 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -adaptive-threshold (issue #579) binarises the image with a local
+# (Bradley-Roth) threshold before tracing.  uneven.png is a left-to-right
+# white-to-dark-grey gradient with two black bars on it: a single global
+# cutoff can't separate the bars from the darkening background, so a plain
+# trace turns the gradient into many colour bands, while an adaptive trace
+# keeps just the two bars on a white ground.
+#
+#     magick -size 48x24 gradient:'#ffffff'-'#555555' \
+#       \( -size 48x24 xc:none -fill black \
+#          -draw "rectangle 8,4 12,20" -draw "rectangle 34,4 38,20" \) \
+#       -composite -depth 8 -type grayscale -define png:color-type=0 \
+#       uneven.png
+#
+# The test asserts a property, not exact geometry, so it is robust to fitter
+# changes: the adaptive trace must succeed, produce output, and yield far
+# fewer paths than the same image traced without it.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+count_paths() {
+    # grep -c prints the count (0 when there is no match) but exits 1 on no
+    # match; keep just that single number, so an all-white trace with no paths
+    # reads as 0 and still fails the checks below rather than slipping through.
+    n=`grep -c '<path' "$1" 2>/dev/null`
+    echo "${n:-0}"
+}
+
+autotrace -output-format svg "$DIR/uneven.png" > "$DIR/plain.svg" 2>/dev/null
+plain=$?
+autotrace -adaptive-threshold -output-format svg "$DIR/uneven.png" > "$DIR/adaptive.svg" 2>/dev/null
+adaptive=$?
+
+plain_paths=`count_paths "$DIR/plain.svg"`
+adaptive_paths=`count_paths "$DIR/adaptive.svg"`
+
+rm -f "$DIR/plain.svg" "$DIR/adaptive.svg"
+
+if [ $plain -ne 0 ] || [ $adaptive -ne 0 ]; then
+    fail "trace failed (exit plain=$plain adaptive=$adaptive)"
+fi
+if [ "$adaptive_paths" -lt 1 ]; then
+    fail "adaptive trace produced no paths"
+fi
+if [ "$adaptive_paths" -gt 5 ]; then
+    fail "adaptive trace did not collapse the gradient ($adaptive_paths paths)"
+fi
+if [ "$plain_paths" -le "$adaptive_paths" ]; then
+    fail "adaptive ($adaptive_paths) not fewer than plain ($plain_paths) paths"
+fi
+
+# -background-color must still be honoured through the pass: bg.png is one
+# black bar on a uniform #EEEEEE ground, so excluding that ground leaves just
+# the bar.  If binarisation whitened the ground and lost the exact-colour
+# match, the whole canvas would trace as an extra shape.
+autotrace -adaptive-threshold -background-color EEEEEE -output-format svg \
+    "$DIR/bg.png" > "$DIR/bg.svg" 2>/dev/null
+bg=$?
+bg_paths=`count_paths "$DIR/bg.svg"`
+rm -f "$DIR/bg.svg"
+if [ $bg -ne 0 ]; then
+    fail "background-colour trace failed (exit $bg)"
+fi
+if [ "$bg_paths" -ne 1 ]; then
+    fail "background not excluded through adaptive threshold ($bg_paths paths, want 1)"
+fi
+ok

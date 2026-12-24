@@ -30,6 +30,7 @@
 #include "image-header.h"
 #include "image-proc.h"
 #include "quantize.h"
+#include "binarize.h"
 #include "thin-image.h"
 #include "centerline-cat.h"
 #include "despeckle.h"
@@ -506,6 +507,18 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   if (opts->smoothness > 0.0) {
     smooth_bitmap(bitmap, opts->smoothness, &cancel, &exp);
     FATAL_THEN_RETURN();
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
+  }
+
+  /* Adaptive (local) binarisation for scanned or unevenly-lit line art
+     (issue #579).  After any smoothing (which quietens grey noise first) and
+     before colour reduction, so the tracer sees a clean two-colour image. */
+  if (opts->adaptive_threshold) {
+    binarize_adaptive(bitmap, opts->adaptive_threshold_window, opts->adaptive_threshold_sensitivity,
+                      opts->background_color, &cancel);
     if (cancel.cancelled) {
       g_free(subpixel_cov);
       return NULL;
