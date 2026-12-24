@@ -11,6 +11,12 @@ path = "AGENTS.md"
 SPDX-FileCopyrightText = "2026 AutoTrace contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
+# The project website, served by GitHub Pages from this directory.
+[[annotations]]
+path = "docs/**"
+SPDX-FileCopyrightText = "2026 AutoTrace contributors"
+SPDX-License-Identifier = "MIT"
+
 [[annotations]]
 path = "SECURITY.md"
 SPDX-FileCopyrightText = "2026 AutoTrace contributors"

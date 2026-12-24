@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoTrace — bitmap to vector graphics converter</title>
+<meta name="description" content="AutoTrace is a free program and library for converting bitmap images into vector graphics (SVG, EPS, PDF, DXF and more).">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <svg class="mark" viewBox="0 0 120 120" width="88" height="88" aria-hidden="true">
+      <!-- a bitmap grid being traced into a smooth curve -->
+      <g class="pixels">
+        <rect x="8"  y="64" width="16" height="16"/>
+        <rect x="24" y="48" width="16" height="16"/>
+        <rect x="40" y="36" width="16" height="16"/>
+        <rect x="56" y="30" width="16" height="16"/>
+        <rect x="72" y="36" width="16" height="16"/>
+        <rect x="88" y="48" width="16" height="16"/>
+      </g>
+      <path class="curve" d="M12 84 C 40 20, 80 20, 108 84" fill="none"/>
+      <circle class="node" cx="12" cy="84" r="4"/>
+      <circle class="node" cx="60" cy="34" r="4"/>
+      <circle class="node" cx="108" cy="84" r="4"/>
+    </svg>
+    <h1>AutoTrace</h1>
+    <p class="tagline">Convert bitmap images into vector graphics.</p>
+    <p class="badges">
+      <a href="https://github.com/autotrace/autotrace/releases/latest">
+        <img src="https://img.shields.io/github/v/release/autotrace/autotrace?label=latest%20release&color=2b8a3e" alt="Latest release"></a>
+      <a href="https://api.reuse.software/info/github.com/autotrace/autotrace">
+        <img src="https://api.reuse.software/badge/github.com/autotrace/autotrace" alt="REUSE status"></a>
+      <a href="https://www.bestpractices.dev/projects/6255">
+        <img src="https://www.bestpractices.dev/projects/6255/badge" alt="OpenSSF Best Practices"></a>
+    </p>
+    <p class="cta">
+      <a class="btn primary" href="https://github.com/autotrace/autotrace/releases/latest">Download</a>
+      <a class="btn" href="https://github.com/autotrace/autotrace">View on GitHub</a>
+    </p>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="about">
+  <p class="lead">AutoTrace is free software, released under the GNU GPL, that reads a
+  bitmap image and produces a vector version of it — the same job as commercial tools like
+  CorelTrace or Adobe Streamline, from the command line or as a C library you can embed.</p>
+</section>
+
+<section id="features">
+  <h2>Features</h2>
+  <ul class="grid">
+    <li><strong>Outline and centerline tracing</strong><br>Trace the edges of shapes, or their centerlines.</li>
+    <li><strong>Colour reduction</strong><br>Reduce colours for cleaner, simpler output.</li>
+    <li><strong>Despeckling</strong><br>Remove noise and specks before tracing.</li>
+    <li><strong>Many formats</strong><br>Reads PNG, BMP, PNM, TGA and more; writes SVG, EPS, PDF, DXF, EMF, CGM and others.</li>
+    <li><strong>Library + bindings</strong><br>Embed <code>libautotrace</code> in C, or use the GObject-Introspection API from Python and JavaScript.</li>
+    <li><strong>Cross-platform</strong><br>Builds and runs on Linux, macOS, FreeBSD and Windows.</li>
+  </ul>
+</section>
+
+<section id="install">
+  <h2>Installation</h2>
+
+  <h3>Package managers</h3>
+  <pre><code># macOS
+brew install autotrace        # or: port install autotrace
+
+# Fedora / RHEL
+sudo dnf install autotrace
+
+# Arch Linux
+sudo pacman -S autotrace
+
+# FreeBSD
+pkg install autotrace
+
+# Windows (MSYS2)
+pacman -S ${MINGW_PACKAGE_PREFIX}-autotrace</code></pre>
+
+  <h3>Windows installer</h3>
+  <p>Download <code>autotrace-&lt;version&gt;-win64-setup.exe</code> (or the win32 build) from the
+  <a href="https://github.com/autotrace/autotrace/releases/latest">latest release</a>.</p>
+
+  <h3>Build from source</h3>
+  <pre><code>./autogen.sh
+./configure
+make
+sudo make install</code></pre>
+  <p>Requirements: a C compiler, GLib 2.72+, and optionally libpng and ImageMagick or
+  GraphicsMagick for extra formats. See
+  <a href="https://github.com/autotrace/autotrace/blob/master/INSTALL">INSTALL</a> for details.</p>
+</section>
+
+<section id="usage">
+  <h2>Usage</h2>
+  <pre><code># Convert a bitmap to SVG
+autotrace input.png -output-file output.svg
+
+# Trace centerlines
+autotrace input.png -centerline -output-file output.svg
+
+# Reduce colours before tracing
+autotrace input.png -color-count 4 -output-file output.svg</code></pre>
+  <p>For every option, run <code>autotrace --help</code> or <code>man autotrace</code>.
+  AutoTrace can also be used as a library — see the
+  <a href="https://github.com/autotrace/autotrace#library">C and GObject examples</a> in the README.</p>
+</section>
+
+<section id="docs">
+  <h2>Documentation</h2>
+  <ul>
+    <li><a href="https://github.com/autotrace/autotrace#readme">README</a> — overview, installation and library examples</li>
+    <li><a href="https://github.com/autotrace/autotrace/blob/master/NEWS">NEWS</a> — what changed in each release</li>
+    <li><a href="https://github.com/autotrace/autotrace/blob/master/autotrace.1">autotrace.1</a> — the manual page</li>
+    <li><a href="https://github.com/autotrace/autotrace/blob/master/SECURITY.md">SECURITY</a> — how to report a vulnerability</li>
+    <li><a href="https://github.com/autotrace/autotrace/issues">Issue tracker</a> — bugs and feature requests</li>
+  </ul>
+</section>
+
+<section id="history">
+  <h2>History</h2>
+  <p>AutoTrace was created in 1998 by <strong>Martin Weber</strong>, its original author and
+  the driving force behind the project, who developed it with a group of contributors through
+  version 0.31.1 in 2002. After a long dormancy the project was revived on GitHub. The full
+  changelog lives in
+  <a href="https://github.com/autotrace/autotrace/blob/master/NEWS">NEWS</a>.</p>
+</section>
+
+<section id="contributors">
+  <h2>Contributors</h2>
+  <p>AutoTrace exists thanks to many people over the years (see
+  <a href="https://github.com/autotrace/autotrace/blob/master/THANKS">THANKS</a>):</p>
+  <p class="people">Martin Weber · Masatake YAMATO · Jürgen Weigert · Peter Lemenkov ·
+  Bernhard Herzog · Ian MacPhedran · Martin Kroeker · Tobias Polzin · Kevin O'Gorman ·
+  MenTaLguY · Peter Cucka · Enrico Persiani · Johannes Schindelin · Steffen Politzky ·
+  David A. Bartold · Han-Wen Nienhuys · R. P. C. Rodgers · Allen Barnett · Andrew Elia ·
+  Ralf Stubner · Dag Wieers · Mario Kleiner · Serge Vakulenko · Henning Makholm ·
+  S. P. Hirshman · Robin Adams</p>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>AutoTrace is free software: the program is under the
+    <a href="https://github.com/autotrace/autotrace/blob/master/LICENSES/GPL-2.0-or-later.txt">GNU GPL-2.0-or-later</a>,
+    the library under the
+    <a href="https://github.com/autotrace/autotrace/blob/master/LICENSES/LGPL-2.1-or-later.txt">GNU LGPL-2.1-or-later</a>.</p>
+    <p><a href="https://github.com/autotrace/autotrace">github.com/autotrace/autotrace</a></p>
+  </div>
+</footer>
+
+</body>
+</html>
