@@ -132,6 +132,10 @@ libautotrace_la_SOURCES =\
 		src/smooth.h \
 		src/binarize.c \
 		src/binarize.h \
+		src/oklab.c \
+		src/oklab.h \
+		src/palette.c \
+		src/palette.h \
 		src/subpixel.c \
 		src/subpixel.h \
 		src/gradient.c \

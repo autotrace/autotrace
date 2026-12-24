@@ -507,6 +507,8 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.adaptive_threshold = FALSE;
   fitting_opts.adaptive_threshold_window = 0;
   fitting_opts.adaptive_threshold_sensitivity = (gfloat)15.0;
+  fitting_opts.palette = NULL;
+  fitting_opts.palette_count = 0;
 
   return (fitting_opts);
 }

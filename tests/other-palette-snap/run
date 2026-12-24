@@ -1,0 +1,68 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -palette / -palette-file (issue #580) snap every pixel to the nearest colour
+# of a fixed palette (nearest in OKLab) before tracing, so the output uses only
+# the palette's colours.
+#
+#   colors.png: three bands, red #ff2020, green #20d820 and blue-violet
+#     #5030c0, none of them a palette entry.
+#       magick -size 40x24 xc:'#ff2020' -fill '#20d820' -draw 'rectangle 0,0 19,23' \
+#         -fill '#5030c0' -draw 'rectangle 20,12 39,23' \
+#         -type truecolor -define png:color-type=2 colors.png
+#   palbg.png: one near-black bar on a uniform #EEEEEE ground.
+#       magick -size 40x24 xc:'#EEEEEE' -fill '#101010' -draw 'rectangle 8,6 32,18' \
+#         -type truecolor -define png:color-type=2 palbg.png
+#
+# Property checks, robust to fitter changes.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+count_paths() {
+    n=`grep -c '<path' "$1" 2>/dev/null`
+    echo "${n:-0}"
+}
+
+# Every fill in the SVG, as a bare rrggbb, one per line.
+fills() {
+    grep -oE 'fill:#[0-9a-fA-F]{6}' "$1" 2>/dev/null | sed 's/fill:#//' | tr 'A-F' 'a-f' | sort -u
+}
+
+# 1. Snapping to red+blue: every output colour must be exactly a palette entry.
+autotrace -palette FF0000,0000FF -output-format svg "$DIR/colors.png" > "$DIR/p.svg" 2>/dev/null
+snap=$?
+if [ $snap -ne 0 ] || [ "`count_paths "$DIR/p.svg"`" -lt 1 ]; then
+    rm -f "$DIR/p.svg"
+    fail "palette trace failed (exit $snap) or produced no paths"
+fi
+for c in `fills "$DIR/p.svg"`; do
+    case "$c" in
+        ff0000 | 0000ff) ;;
+        *)
+            rm -f "$DIR/p.svg"
+            fail "output colour #$c is not a palette entry"
+            ;;
+    esac
+done
+rm -f "$DIR/p.svg"
+
+# 2. -palette-file gives the same, and -background-color still excludes the
+#    EEEEEE ground through the snap (one bar, no full-canvas shape).
+printf '# test palette\n000000\n\nFF0000\n' > "$DIR/pal.txt"
+autotrace -palette-file "$DIR/pal.txt" -background-color EEEEEE -output-format svg \
+    "$DIR/palbg.png" > "$DIR/b.svg" 2>/dev/null
+bg=$?
+bg_paths=`count_paths "$DIR/b.svg"`
+rm -f "$DIR/pal.txt" "$DIR/b.svg"
+if [ $bg -ne 0 ]; then
+    fail "palette-file trace failed (exit $bg)"
+fi
+if [ "$bg_paths" -ne 1 ]; then
+    fail "background not excluded through palette snap ($bg_paths paths, want 1)"
+fi
+ok

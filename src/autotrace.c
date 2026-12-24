@@ -31,6 +31,7 @@
 #include "image-proc.h"
 #include "quantize.h"
 #include "binarize.h"
+#include "palette.h"
 #include "thin-image.h"
 #include "centerline-cat.h"
 #include "despeckle.h"
@@ -62,12 +63,21 @@ at_fitting_opts_type *at_fitting_opts_copy(at_fitting_opts_type *original)
   *new_opts = *original;
   if (original->background_color)
     new_opts->background_color = at_color_copy(original->background_color);
+  /* The struct copy aliased the palette; give the copy its own (issue #580). */
+  if (original->palette && original->palette_count)
+    new_opts->palette =
+        g_memdup2(original->palette, (gsize)original->palette_count * sizeof(at_color));
+  else {
+    new_opts->palette = NULL;
+    new_opts->palette_count = 0;
+  }
   return new_opts;
 }
 
 void at_fitting_opts_free(at_fitting_opts_type *opts)
 {
   g_free(opts->background_color);
+  g_free(opts->palette);
   g_free(opts);
 }
 
@@ -525,6 +535,24 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     }
   }
 
+  /* Snap to a fixed palette (issue #580): reduce the image to the client's
+     colours before tracing, so the tracer forms one region per palette
+     colour.  After any binarisation, as another colour-reduction step. */
+  if (opts->palette && opts->palette_count) {
+    /* A centerline trace treats white as the background even when none is set
+       (thin_image and the centerline finders, autotrace.1), so keep the canvas
+       white rather than snapping it to a palette colour and then tracing it. */
+    at_color white = {255, 255, 255};
+    const at_color *bg =
+        opts->background_color ? opts->background_color : (opts->centerline ? &white : NULL);
+
+    snap_to_palette(bitmap, opts->palette, opts->palette_count, bg, &cancel);
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
+  }
+
   /* Snap for an explicit -snap-antialiasing, and also for a -centerline trace
      told to clean its input (-centerline-clean).  A centerline is traced per
      colour region, so collapsing an anti-aliased edge band into one flat
@@ -560,7 +588,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      with a gradient fill rather than a stack of flat bands (#440).  This runs
      before colour reduction, which would turn the gradient into bands, and
      only for filled output; a gradient fill has no meaning for a centerline. */
-  if (opts->gradients && !opts->centerline) {
+  /* A fixed palette (issue #580) promises output in exactly the client's
+     colours; gradient fitting synthesises interpolated stop colours, so skip
+     it when a palette is active, as for median cut below. */
+  if (opts->gradients && !opts->centerline && !(opts->palette && opts->palette_count)) {
     at_splines_type *grad_splines = detect_image_gradient(bitmap, opts);
     if (grad_splines != NULL) {
       g_free(subpixel_cov);
@@ -570,7 +601,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     }
   }
 
-  if (opts->color_count > 0) {
+  /* A fixed palette (issue #580) has already reduced the image to exactly the
+     client's colours; median cut would shift them to histogram-bin centres
+     (ff0000 -> ff0101) and defeat the exact match, so skip it then. */
+  if (opts->color_count > 0 && !(opts->palette && opts->palette_count)) {
     quantize(bitmap, opts->color_count, opts->background_color, &myQuant, &cancel, &exp);
     if (myQuant)
       quantize_object_free(myQuant); /* curently not used */
