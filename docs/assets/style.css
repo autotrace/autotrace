@@ -1,0 +1,102 @@
+/* AutoTrace website — minimal, self-contained, no external fonts or trackers. */
+
+:root {
+  --bg: #ffffff;
+  --fg: #1b1f23;
+  --muted: #586069;
+  --accent: #2b8a3e;
+  --accent-fg: #ffffff;
+  --card: #f6f8fa;
+  --border: #e1e4e8;
+  --code-bg: #f6f8fa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --accent: #3fb950;
+    --accent-fg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --code-bg: #161b22;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.wrap { width: 100%; max-width: 860px; margin: 0 auto; padding: 0 20px; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Hero */
+.hero {
+  text-align: center;
+  padding: 64px 0 48px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--card), var(--bg));
+}
+.hero h1 { margin: 12px 0 4px; font-size: 2.6rem; letter-spacing: -0.02em; }
+.tagline { margin: 0 0 20px; font-size: 1.2rem; color: var(--muted); }
+
+.mark .pixels rect { fill: var(--border); }
+.mark .curve { stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.mark .node { fill: var(--accent); }
+
+.badges { margin: 0 0 24px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.badges img { height: 20px; }
+
+.cta { margin: 0; }
+.btn {
+  display: inline-block;
+  padding: 10px 22px;
+  margin: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  font-weight: 600;
+}
+.btn:hover { text-decoration: none; border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+/* Sections */
+main { padding: 8px 0 24px; }
+section { padding: 32px 0; border-bottom: 1px solid var(--border); }
+section:last-child { border-bottom: 0; }
+h2 { font-size: 1.6rem; margin: 0 0 16px; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; margin: 24px 0 8px; }
+.lead { font-size: 1.15rem; color: var(--fg); margin: 0; }
+
+.grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.grid li { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  overflow-x: auto;
+}
+code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+p code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+pre code { background: none; border: 0; padding: 0; }
+
+.people { color: var(--muted); line-height: 2; }
+
+footer { padding: 28px 0; color: var(--muted); font-size: 0.9rem; text-align: center; }
+footer p { margin: 6px 0; }
+
+@media (max-width: 480px) {
+  .hero h1 { font-size: 2rem; }
+}
