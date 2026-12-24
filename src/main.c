@@ -323,6 +323,10 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -color-count <unsigned>: number of colors a color bitmap is reduced to,\n\
     it does not work on grayscale, allowed are 1..256;\n\
     default is 0, that means no color reduction is done.\n\n\
+-color-space <rgb|oklab>: color space the -color-count reduction measures\n\
+    color distance in: oklab groups colors by how different they look (the\n\
+    perceptual OKLab space), rgb by raw channel distance. Has no effect\n\
+    without -color-count. Default is rgb.\n\n\
 -compress: in PDF output, compress the page content stream with the\n\
     /FlateDecode filter, making the file smaller; other formats ignore it.\n\
     Default doesn't.\n\n\
@@ -502,6 +506,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"centerline-method", 1, 0, 0},
                                   {"charcode", 1, 0, 0},
                                   {"color-count", 1, 0, 0},
+                                  {"color-space", 1, 0, 0},
                                   {"compress", 0, 0, 0},
                                   {"corner-always-threshold", 1, 0, 0},
                                   {"corner-surround", 1, 0, 0},
@@ -624,6 +629,15 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("color-count"))
       fitting_opts->color_count = atou(optarg);
+
+    else if (ARGUMENT_IS("color-space")) {
+      if (0 == g_ascii_strcasecmp(optarg, "rgb"))
+        fitting_opts->color_space = AT_COLOR_SPACE_RGB;
+      else if (0 == g_ascii_strcasecmp(optarg, "oklab"))
+        fitting_opts->color_space = AT_COLOR_SPACE_OKLAB;
+      else
+        FATAL(_("Unknown color space %s; use `rgb' or `oklab'"), optarg);
+    }
 
     else if (ARGUMENT_IS("corner-always-threshold"))
       fitting_opts->corner_always_threshold = parse_real(optarg);

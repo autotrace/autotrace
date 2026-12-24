@@ -1,0 +1,62 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -color-space oklab (issue #580) makes the -color-count median cut choose the
+# reduced palette in the perceptual OKLab space instead of raw RGB.
+#
+#   hues.png: six equal vertical bands, red #e02020, green #20e020, blue
+#     #2020e0, yellow #e0e020, cyan #20e0e0 and magenta #e020e0.
+#       magick -size 48x16 xc:'#e02020' \
+#         -fill '#20e020' -draw 'rectangle 8,0 15,15' \
+#         -fill '#2020e0' -draw 'rectangle 16,0 23,15' \
+#         -fill '#e0e020' -draw 'rectangle 24,0 31,15' \
+#         -fill '#20e0e0' -draw 'rectangle 32,0 39,15' \
+#         -fill '#e020e0' -draw 'rectangle 40,0 47,15' \
+#         -type truecolor -define png:color-type=2 hues.png
+#
+# Property checks, robust to fitter and libm differences (OKLab uses cbrt/pow,
+# so exact colours may vary by platform; only counts are asserted).
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+count_paths() {
+    n=`grep -c '<path' "$1" 2>/dev/null`
+    echo "${n:-0}"
+}
+
+# Distinct fills in the SVG, as bare rrggbb, one per line.
+fills() {
+    grep -oE 'fill:#[0-9a-fA-F]{6}' "$1" 2>/dev/null | sed 's/fill:#//' | tr 'A-F' 'a-f' | sort -u
+}
+
+# 1. Reducing six hues to three in OKLab must trace and keep at most three
+#    colours.
+autotrace -color-count 3 -color-space oklab -output-format svg "$DIR/hues.png" \
+    > "$DIR/ok.svg" 2>/dev/null
+rc=$?
+paths=`count_paths "$DIR/ok.svg"`
+ncol=`fills "$DIR/ok.svg" | grep -c .`
+rm -f "$DIR/ok.svg"
+if [ $rc -ne 0 ] || [ "$paths" -lt 1 ]; then
+    fail "oklab color-count trace failed (exit $rc) or produced no paths"
+fi
+if [ "$ncol" -gt 3 ]; then
+    fail "oklab reduction kept $ncol colours, want at most 3"
+fi
+
+# 2. -color-space has no effect without -color-count: the default trace and the
+#    same trace with -color-space oklab must be byte-identical.
+autotrace -output-format svg "$DIR/hues.png" > "$DIR/d.svg" 2>/dev/null
+autotrace -color-space oklab -output-format svg "$DIR/hues.png" > "$DIR/e.svg" 2>/dev/null
+if cmp -s "$DIR/d.svg" "$DIR/e.svg"; then
+    rm -f "$DIR/d.svg" "$DIR/e.svg"
+else
+    rm -f "$DIR/d.svg" "$DIR/e.svg"
+    fail "-color-space oklab changed output with no -color-count"
+fi
+ok

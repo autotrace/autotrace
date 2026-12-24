@@ -50,3 +50,40 @@ double at_oklab_distance2(const at_oklab *x, const at_oklab *y)
 
   return dl * dl + da * da + db * db;
 }
+
+/* One linear-light channel (0..1) back to an 8-bit sRGB sample (0..255),
+   clamped and rounded. */
+static guint8 linear_to_srgb(double x)
+{
+  double s;
+
+  if (x <= 0.0)
+    return 0;
+  if (x >= 1.0)
+    return 255;
+  s = x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+  if (s <= 0.0)
+    return 0;
+  if (s >= 1.0)
+    return 255;
+  return (guint8)(s * 255.0 + 0.5);
+}
+
+at_color at_oklab_to_srgb(const at_oklab *o)
+{
+  double l_ = o->l + 0.3963377774 * o->a + 0.2158037573 * o->b;
+  double m_ = o->l - 0.1055613458 * o->a - 0.0638541728 * o->b;
+  double s_ = o->l - 0.0894841775 * o->a - 1.2914855480 * o->b;
+  double l = l_ * l_ * l_;
+  double m = m_ * m_ * m_;
+  double s = s_ * s_ * s_;
+  double lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  double lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  double lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+  at_color c;
+
+  c.r = linear_to_srgb(lr);
+  c.g = linear_to_srgb(lg);
+  c.b = linear_to_srgb(lb);
+  return c;
+}

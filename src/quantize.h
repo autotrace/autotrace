@@ -39,10 +39,12 @@ typedef struct {
   Histogram histogram; /* holds the histogram */
 } QuantizeObj;
 
-/* Reduce the bitmap to NCOLORS colours.  CANCEL is asked about once per
-   million pixels; when it says to cancel, quantize returns at once, leaves
-   the bitmap partly mapped, and stores no QuantizeObj.  */
-void quantize(at_bitmap *, long ncolors, const at_color *bgColor, QuantizeObj **,
+/* Reduce the bitmap to NCOLORS colours.  When OKLAB is true the reduced
+   palette is chosen in the perceptual OKLab space (issue #580) rather than by
+   the historical weighted-RGB metric.  CANCEL is asked about once per million
+   pixels; when it says to cancel, quantize returns at once, leaves the bitmap
+   partly mapped, and stores no QuantizeObj.  */
+void quantize(at_bitmap *, long ncolors, const at_color *bgColor, QuantizeObj **, gboolean oklab,
               cancel_hook *cancel, at_exception_type *exp);
 
 void quantize_object_free(QuantizeObj *obj);
