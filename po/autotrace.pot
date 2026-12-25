@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.50.0\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-25 00:51+0100\n"
+"POT-Creation-Date: 2026-12-25 01:20+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -282,6 +282,14 @@ msgid ""
 "oklab groups colours by how different they look (the perceptual OKLab "
 "space); rgb uses raw channel distance.  Has no effect without -color-count.  "
 "Default: rgb."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"simplify <real>: after fitting, re-fit each smooth run of curves with the "
+"fewest cubic Beziers that stay within this many pixels of the fitted path, "
+"cutting node count and file size with no visible change.  Corners are kept; "
+"0 (the default) turns the pass off."
 msgstr ""
 
 #: src/color.c

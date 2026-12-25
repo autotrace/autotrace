@@ -342,6 +342,13 @@ struct _at_fitting_opts_type {
      "perceptual OKLab space); rgb uses raw channel distance.  Has no effect "                     \
      "without -color-count.  Default: rgb.")
   at_color_space color_space;
+
+#define at_doc__simplify_tolerance                                                                 \
+  N_("simplify <real>: after fitting, re-fit each smooth run of curves with "                      \
+     "the fewest cubic Beziers that stay within this many pixels of the "                          \
+     "fitted path, cutting node count and file size with no visible change.  "                     \
+     "Corners are kept; 0 (the default) turns the pass off.")
+  gfloat simplify_tolerance;
 };
 
 struct _at_input_opts_type {

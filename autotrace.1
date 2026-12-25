@@ -69,6 +69,8 @@ autotrace \- converts bitmap image data into vector graphics
 .RB [ \-report-progress ]
 .RB [ \-debug-arch ]
 .RB [ \-debug-bitmap ]
+.RB [ \-simplify
+.IR " pixels" ]
 .RB [ \-snap-antialiasing ]
 .RB [ \-svg-separate-paths ]
 .RB [ \-tangent-surround
@@ -387,6 +389,24 @@ Print the type of cpu.
 .TP
 .B \-debug-bitmap
 Dump loaded bitmap to <input_name>.bitmap.
+.TP
+.BI \-simplify " pixels"
+After fitting, re-fit each smooth run of curves with the fewest cubic
+B\('eziers that stay within
+.I pixels
+of the fitted path, after Schneider's method (Graphics Gems I).
+This cuts node count and file size with no visible change, much as
+vtracer's own simplify pass does.
+A run is replaced only when the re-fit is strictly smaller, so the pass never
+grows a path and never moves it further than the tolerance; corners, lines
+and recognised arcs are kept in place.
+An outline that shares a colour border with a neighbour is left alone, as
+moving an endpoint there would open a gap, and the pass is skipped under
+.BR \-preserve-width ,
+which carries a per-point width the merge would discard.
+The angle that counts as a corner follows
+.BR \-corner-threshold .
+0, the default, turns the pass off.
 .TP
 .B \-snap-antialiasing
 Before tracing, give every anti-aliased edge pixel the nearer of the two
