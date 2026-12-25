@@ -22,6 +22,7 @@
 #include "subpixel.h"
 #include "shapes.h"
 #include "arc.h"
+#include "simplify.h"
 #include <glib.h>
 #include <math.h>
 #ifndef FLT_MAX
@@ -510,6 +511,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.palette = NULL;
   fitting_opts.palette_count = 0;
   fitting_opts.color_space = AT_COLOR_SPACE_RGB;
+  fitting_opts.simplify_tolerance = (gfloat)0.0;
 
   return (fitting_opts);
 }
@@ -672,6 +674,29 @@ spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list
       if (borders != NULL && borders[li].shared)
         continue;
       recognize_arcs(&SPLINE_LIST_ARRAY_ELT(char_splines, li));
+    }
+  }
+
+  /* Simplify (issue #581): re-fit each smooth run of cubics with the fewest
+     Beziers within the tolerance, after the line and arc passes so it works on
+     the final geometry.  Same guards: a shared-border outline is left alone so
+     moving an endpoint cannot open a gap against the neighbouring region, and
+     -preserve-width is skipped because merging cubics discards the per-point
+     stroke width carried in their z. */
+  if (fitting_opts->simplify_tolerance > 0.0 && !fitting_opts->preserve_width) {
+    unsigned li;
+    for (li = 0; li < SPLINE_LIST_ARRAY_LENGTH(char_splines); li++) {
+      /* Poll for cancellation per outline, as the fitting loop above does, and
+         again per run inside simplify_spline_list(), so a client that cancels
+         during this pass is answered promptly.  On cancel the caller sees the
+         remembered flag and frees the result. */
+      if (test_cancel && test_cancel(testcancel_data))
+        goto cleanup;
+      if (borders != NULL && borders[li].shared)
+        continue;
+      simplify_spline_list(&SPLINE_LIST_ARRAY_ELT(char_splines, li),
+                           fitting_opts->simplify_tolerance, fitting_opts->corner_threshold,
+                           test_cancel, testcancel_data);
     }
   }
 cleanup:

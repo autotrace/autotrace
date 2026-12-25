@@ -407,6 +407,10 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     rounded, by fitting a line to the edge on either side of the bend and\n\
     moving the corner to their intersection; a smooth curve is left alone.\n\
     Best combined with -subpixel-edges.  Default doesn't.\n\n\
+-simplify <real>: after fitting, re-fit each smooth run of curves with the\n\
+    fewest cubic Beziers that stay within this many pixels of the fitted\n\
+    path, cutting node count and file size with no visible change. Corners\n\
+    are kept. 0 (the default) turns the pass off.\n\n\
 -smoothness <real>: edge-preserving smoothing radius for photographs, in\n\
     pixels; 0 (the default) is off.  Run before colour reduction, it\n\
     averages out sensor noise while keeping edges, so that -color-count\n\
@@ -541,6 +545,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"remove-adjacent-corners", 0, 0, 0},
                                   {"report-progress", 0, (int *)&report_progress, 1},
                                   {"restore-corners", 0, 0, 0},
+                                  {"simplify", 1, 0, 0},
                                   {"smoothness", 1, 0, 0},
                                   {"snap-antialiasing", 0, 0, 0},
                                   {"subpixel-edges", 0, 0, 0},
@@ -790,6 +795,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("recognize-arcs"))
       fitting_opts->recognize_arcs = TRUE;
+
+    else if (ARGUMENT_IS("simplify"))
+      fitting_opts->simplify_tolerance = parse_real(optarg);
 
     else if (ARGUMENT_IS("smoothness"))
       fitting_opts->smoothness = parse_real(optarg);

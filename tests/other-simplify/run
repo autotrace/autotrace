@@ -1,0 +1,63 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -simplify <tolerance> (issue #581) re-fits each smooth run of cubics after
+# fitting with the fewest Beziers that stay within the tolerance, so a curvy
+# path keeps its shape and path count but loses redundant nodes.
+#
+#   curves.png: a black figure-eight of smooth lobes on white, which the fitter
+#     splits into several cubics per lobe.
+#       magick -size 300x200 xc:white +antialias -fill black \
+#         -draw "path 'M 30,100 C 60,20 120,20 150,100 C 180,180 240,180 \
+#           270,100 C 240,20 180,20 150,100 C 120,180 60,180 30,100 Z'" \
+#         -type bilevel curves.png
+#
+# Property checks, robust to fitter and rasteriser differences: only that the
+# node count falls while the path count holds, and that tolerance 0 is a no-op.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+# Count cubic segments (SVG 'C' commands) and path elements.
+cubics() { grep -oE 'C' "$1" 2>/dev/null | grep -c .; }
+paths() { n=`grep -c '<path' "$1" 2>/dev/null`; echo "${n:-0}"; }
+
+autotrace -output-format svg "$DIR/curves.png" > "$DIR/d.svg" 2>/dev/null
+autotrace -simplify 0 -output-format svg "$DIR/curves.png" > "$DIR/z.svg" 2>/dev/null
+autotrace -simplify 3 -output-format svg "$DIR/curves.png" > "$DIR/s.svg" 2>/dev/null
+rc=$?
+
+if [ $rc -ne 0 ] || [ "`paths "$DIR/s.svg"`" -lt 1 ]; then
+    rm -f "$DIR/d.svg" "$DIR/z.svg" "$DIR/s.svg"
+    fail "simplify trace failed (exit $rc) or produced no paths"
+fi
+
+# 1. -simplify 0 must be a no-op: identical to no -simplify at all.
+if ! cmp -s "$DIR/d.svg" "$DIR/z.svg"; then
+    rm -f "$DIR/d.svg" "$DIR/z.svg" "$DIR/s.svg"
+    fail "-simplify 0 changed the output"
+fi
+
+c0=`cubics "$DIR/z.svg"`
+c3=`cubics "$DIR/s.svg"`
+p0=`paths "$DIR/z.svg"`
+p3=`paths "$DIR/s.svg"`
+rm -f "$DIR/d.svg" "$DIR/z.svg" "$DIR/s.svg"
+
+# 2. The simplified trace keeps every path (shape preserved, nothing dropped).
+if [ "$p3" -ne "$p0" ]; then
+    fail "simplify changed the path count ($p0 -> $p3)"
+fi
+
+# 3. It removes nodes: strictly fewer cubic segments than the un-simplified fit.
+if [ "$c0" -lt 2 ]; then
+    fail "test image has too few cubics ($c0) to exercise the pass"
+fi
+if [ "$c3" -ge "$c0" ]; then
+    fail "simplify did not reduce the node count ($c0 -> $c3)"
+fi
+ok

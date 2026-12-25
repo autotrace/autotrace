@@ -144,6 +144,8 @@ libautotrace_la_SOURCES =\
 		src/shapes.h \
 		src/arc.c \
 		src/arc.h \
+		src/simplify.c \
+		src/simplify.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \
