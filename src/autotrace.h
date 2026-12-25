@@ -349,6 +349,28 @@ struct _at_fitting_opts_type {
      "fitted path, cutting node count and file size with no visible change.  "                     \
      "Corners are kept; 0 (the default) turns the pass off.")
   gfloat simplify_tolerance;
+
+#define at_doc__watershed                                                                          \
+  N_("watershed: form colour regions with an edge-aware hierarchical "                             \
+     "watershed instead of median-cut colour quantisation.  Regions follow "                       \
+     "object boundaries rather than flat colour bins, which suits photographs "                    \
+     "and complex art; -watershed-detail sets how many regions and "                               \
+     "-watershed-min-area removes specks.  Replaces -color-count.  Default: "                      \
+     "off.")
+  gboolean watershed;
+
+#define at_doc__watershed_detail                                                                   \
+  N_("watershed-detail <unsigned>: how finely -watershed cuts the region "                         \
+     "hierarchy.  The target region count is 2^(detail/25.5), so every 25 or "                     \
+     "so roughly doubles it and 0 collapses the image to one region.  Has no "                     \
+     "effect without -watershed.  Default: 128.")
+  unsigned watershed_detail;
+
+#define at_doc__watershed_min_area                                                                 \
+  N_("watershed-min-area <unsigned>: with -watershed, absorb any region "                          \
+     "smaller than this many pixels into its most colour-similar neighbour, "                      \
+     "to remove specks.  0 or 1 keeps every region.  Default: 16.")
+  unsigned watershed_min_area;
 };
 
 struct _at_input_opts_type {

@@ -30,6 +30,7 @@
 #include "image-header.h"
 #include "image-proc.h"
 #include "quantize.h"
+#include "watershed.h"
 #include "binarize.h"
 #include "palette.h"
 #include "thin-image.h"
@@ -604,7 +605,27 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   /* A fixed palette (issue #580) has already reduced the image to exactly the
      client's colours; median cut would shift them to histogram-bin centres
      (ff0000 -> ff0101) and defeat the exact match, so skip it then. */
-  if (opts->color_count > 0 && !(opts->palette && opts->palette_count)) {
+  if (opts->watershed && !(opts->palette && opts->palette_count)) {
+    /* An edge-aware hierarchical watershed forms the colour regions instead
+       of median cut (issue #582); like quantize() it rewrites the bitmap to
+       flat region colours, so the rest of the pipeline is unchanged.  A fixed
+       palette (issue #580) takes precedence over both region-formers: it has
+       already snapped the bitmap to the client's exact colours, and the
+       watershed region means would be colours outside that palette.  A
+       centerline trace treats white as the background even when none is set
+       (thin_image and the centerline finders, autotrace.1), so pass white in
+       that case, as the palette branch above does, to keep the canvas white
+       rather than recolouring it to a near-white region mean and tracing it. */
+    at_color white = {255, 255, 255};
+    at_color *bg =
+        opts->background_color ? opts->background_color : (opts->centerline ? &white : NULL);
+    watershed_segment(bitmap, opts->watershed_detail, opts->watershed_min_area, bg, &cancel, &exp);
+    FATAL_THEN_RETURN();
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
+  } else if (opts->color_count > 0 && !(opts->palette && opts->palette_count)) {
     quantize(bitmap, opts->color_count, opts->background_color, &myQuant,
              opts->color_space == AT_COLOR_SPACE_OKLAB, &cancel, &exp);
     if (myQuant)

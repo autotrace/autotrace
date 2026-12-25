@@ -1,0 +1,52 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -watershed (issue #582) forms colour regions with an edge-aware hierarchical
+# watershed instead of median-cut quantisation.  -watershed-detail sets how
+# finely the merge hierarchy is cut (region count ~ 2^(detail/25.5), so 0 is
+# one region and higher is more), and -watershed-min-area absorbs specks.
+#
+#   regions.png: a small smooth multi-colour plasma, which the watershed cuts
+#     into a controllable number of regions.
+#       magick -size 80x80 plasma:fractal -seed 7 -blur 0x3 -colors 24 \
+#         -type truecolor regions.png
+#
+# Property checks, robust to fitter and rasteriser differences: detail 0 is a
+# single region, more detail means more regions, and a larger min-area means
+# fewer.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+paths() { n=`autotrace "$@" "$DIR/regions.png" -output-format svg 2>/dev/null | grep -c '<path'`; echo "${n:-0}"; }
+
+p0=`paths -watershed -watershed-detail 0`
+plo=`paths -watershed -watershed-detail 40`
+phi=`paths -watershed -watershed-detail 120`
+pkeep=`paths -watershed -watershed-detail 160 -watershed-min-area 1`
+pspeck=`paths -watershed -watershed-detail 160 -watershed-min-area 100`
+
+# 0. The pass runs and produces output.
+if [ "$phi" -lt 1 ]; then
+    fail "watershed produced no paths"
+fi
+
+# 1. detail 0 collapses the image to a single region.
+if [ "$p0" -ne 1 ]; then
+    fail "-watershed-detail 0 gave $p0 regions, expected 1"
+fi
+
+# 2. More detail means more regions.
+if [ "$plo" -ge "$phi" ]; then
+    fail "more detail did not add regions ($plo at 40 vs $phi at 120)"
+fi
+
+# 3. A larger min-area absorbs specks, leaving fewer regions.
+if [ "$pspeck" -ge "$pkeep" ]; then
+    fail "-watershed-min-area did not remove regions ($pkeep kept vs $pspeck absorbed)"
+fi
+ok

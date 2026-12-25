@@ -512,6 +512,9 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.palette_count = 0;
   fitting_opts.color_space = AT_COLOR_SPACE_RGB;
   fitting_opts.simplify_tolerance = (gfloat)0.0;
+  fitting_opts.watershed = FALSE;
+  fitting_opts.watershed_detail = 128;
+  fitting_opts.watershed_min_area = 16;
 
   return (fitting_opts);
 }
