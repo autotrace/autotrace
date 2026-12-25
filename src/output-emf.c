@@ -189,15 +189,24 @@ static int MyWritePolyLineTo(FILE *fdes, spline_type *spl, int nlines, float y_o
   return recsize;
 }
 
-/* CorelDraw 9 can't handle PolyBezierTo, so the curves are written with
-   PolyBezierTo16 instead. */
-static int WritePolyBezierTo16(FILE *fdes, spline_type *spl, int ncurves, float y_offset)
+/* CorelDraw 9 can't handle PolyBezierTo, so the curves are normally written
+   with the 16-bit PolyBezierTo16 instead.  Its points are signed 16-bit,
+   though, so a coordinate past 32767 wrapped (#558 lifted the image dimension
+   limit to 2^24, which made that reachable; issue #591).  When the picture is
+   too large to fit, WIDE selects the 32-bit PolyBezierTo, which every EMF
+   reader supports, at the cost of the CorelDraw-9 workaround for that one
+   file.  A picture that fits keeps using PolyBezierTo16 byte-for-byte. */
+static int WritePolyBezierTo(FILE *fdes, spline_type *spl, int ncurves, float y_offset,
+                             gboolean wide)
 {
   int i;
-  int recsize = sizeof(uint32_t) * 7 + sizeof(uint16_t) * ncurves * 6;
+  /* size_t so the record-size product is computed in a wide type, as the
+     original sizeof(uint16_t) * ncurves * 6 was */
+  size_t ptbytes = wide ? sizeof(uint32_t) : sizeof(uint16_t);
+  int recsize = sizeof(uint32_t) * 7 + ptbytes * ncurves * 6;
 
   if (fdes != NULL) {
-    write32(fdes, ENMT_POLYBEZIERTO16);
+    write32(fdes, wide ? ENMT_POLYBEZIERTO : ENMT_POLYBEZIERTO16);
     write32(fdes, (uint32_t)recsize);
     write32(fdes, (uint32_t)0x0);
     write32(fdes, (uint32_t)0x0);
@@ -206,12 +215,21 @@ static int WritePolyBezierTo16(FILE *fdes, spline_type *spl, int ncurves, float 
     write32(fdes, (uint32_t)ncurves * 3);
 
     for (i = 0; i < ncurves; i++) {
-      write16(fdes, (uint16_t)X_FLOAT_TO_UI16(CONTROL1(spl[i]).x));
-      write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(CONTROL1(spl[i]).y));
-      write16(fdes, (uint16_t)X_FLOAT_TO_UI16(CONTROL2(spl[i]).x));
-      write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(CONTROL2(spl[i]).y));
-      write16(fdes, (uint16_t)X_FLOAT_TO_UI16(END_POINT(spl[i]).x));
-      write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(END_POINT(spl[i]).y));
+      if (wide) {
+        write32(fdes, X_FLOAT_TO_UI32(CONTROL1(spl[i]).x));
+        write32(fdes, Y_FLOAT_TO_UI32(CONTROL1(spl[i]).y));
+        write32(fdes, X_FLOAT_TO_UI32(CONTROL2(spl[i]).x));
+        write32(fdes, Y_FLOAT_TO_UI32(CONTROL2(spl[i]).y));
+        write32(fdes, X_FLOAT_TO_UI32(END_POINT(spl[i]).x));
+        write32(fdes, Y_FLOAT_TO_UI32(END_POINT(spl[i]).y));
+      } else {
+        write16(fdes, (uint16_t)X_FLOAT_TO_UI16(CONTROL1(spl[i]).x));
+        write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(CONTROL1(spl[i]).y));
+        write16(fdes, (uint16_t)X_FLOAT_TO_UI16(CONTROL2(spl[i]).x));
+        write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(CONTROL2(spl[i]).y));
+        write16(fdes, (uint16_t)X_FLOAT_TO_UI16(END_POINT(spl[i]).x));
+        write16(fdes, (uint16_t)Y_FLOAT_TO_UI16(END_POINT(spl[i]).y));
+      }
     }
   }
   return recsize;
@@ -380,11 +398,12 @@ static int WriteHeader(FILE *fdes, gchar *name, int width, int height, int fsize
     write32(fdes, (uint32_t)0);
     write32(fdes, (uint32_t)width);
     write32(fdes, (uint32_t)height);
-    /* millimeter bounds */
+    /* millimeter bounds (compute in 64 bits: width * WDEVMLMTR * 100 overflows
+       a 32-bit product well below the 2^24 image limit lifted in #558, #591) */
     write32(fdes, (uint32_t)0);
     write32(fdes, (uint32_t)0);
-    write32(fdes, (uint32_t)width * WDEVMLMTR * 100 / WDEVPIXEL);
-    write32(fdes, (uint32_t)height * HDEVMLMTR * 100 / HDEVPIXEL);
+    write32(fdes, (uint32_t)((uint64_t)width * WDEVMLMTR * 100 / WDEVPIXEL));
+    write32(fdes, (uint32_t)((uint64_t)height * HDEVMLMTR * 100 / HDEVPIXEL));
     /* signature " EMF" */
     write32(fdes, (uint32_t)0x464D4520);
     /* current version */
@@ -432,7 +451,7 @@ static int WriteHeader(FILE *fdes, gchar *name, int width, int height, int fsize
 /* Each spline is written as a separate vector, and every pen and brush is
    deleted as soon as it is deselected from the device context, so that
    images with many colours do not run out of GDI handles. */
-static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type shape)
+static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type shape, gboolean wide)
 {
   unsigned int this_list, this_spline;
   GArray *color_list = NULL; /* colours (uint32_t) in order of first use */
@@ -507,7 +526,7 @@ static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type sha
       } else {
         // emf stats :: PolyBezierTo
         nrecords++;
-        filesize += WritePolyBezierTo16(NULL, NULL, nlines, 0);
+        filesize += WritePolyBezierTo(NULL, NULL, nlines, 0, wide);
       }
     }
 
@@ -553,7 +572,7 @@ static void GetEmfStats(EMFStats *stats, gchar *name, spline_list_array_type sha
 // EMF output
 
 static void OutputEmf(FILE *fdes, EMFStats *stats, gchar *name, int width, int height,
-                      spline_list_array_type shape)
+                      spline_list_array_type shape, gboolean wide)
 {
   unsigned int this_list, this_spline;
   int color_index, last_index = 0;
@@ -628,8 +647,8 @@ static void OutputEmf(FILE *fdes, EMFStats *stats, gchar *name, int width, int h
                           y_offset);
       } else {
         // output PolyBezierTo
-        WritePolyBezierTo16(fdes, &(SPLINE_LIST_ELT(curr_list, this_spline - nlines)), nlines,
-                            y_offset);
+        WritePolyBezierTo(fdes, &(SPLINE_LIST_ELT(curr_list, this_spline - nlines)), nlines,
+                          y_offset, wide);
       }
     }
 
@@ -668,12 +687,15 @@ int output_emf_writer(FILE *file, gchar *name, int llx, int lly, int urx, int ur
                       gpointer msg_data, gpointer user_data)
 {
   EMFStats stats;
+  /* PolyBezierTo16's points are signed 16-bit; use the 32-bit PolyBezierTo
+     when the picture is too large to fit them (issue #591). */
+  gboolean wide = (urx > 32767 || ury > 32767);
 
   /* Get EMF stats */
-  GetEmfStats(&stats, name, shape);
+  GetEmfStats(&stats, name, shape, wide);
 
   /* Output EMF */
-  OutputEmf(file, &stats, name, urx, ury, shape);
+  OutputEmf(file, &stats, name, urx, ury, shape, wide);
 
   return 0;
 }
