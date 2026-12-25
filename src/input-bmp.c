@@ -18,6 +18,7 @@
 #include "logreport.h"
 #include <glib.h>
 #include "input-bmp.h"
+#include "private.h"
 
 #define BI_RGB 0
 #define BI_RLE8 1
@@ -373,10 +374,13 @@ at_bitmap input_bmp_reader(gchar *filename, at_input_opts_type *opts, at_msg_fun
     goto cleanup;
   }
 
-  /* at_bitmap holds the size as unsigned short.  */
-  if (Bitmap_Head.biWidth > G_MAXUSHORT || Bitmap_Head.biHeight > G_MAXUSHORT) {
-    at_exception_fatal_code(&exp, AT_ERROR_UNSUPPORTED,
-                            "BMP: %s is too large (the maximum is 65535x65535 pixels)", filename);
+  /* Coordinates run through the fitter as 32-bit floats, so a dimension must
+     stay within AT_MAX_IMAGE_DIMENSION (issue #558).  The total pixel count is
+     bounded more tightly just below, where width*height*4 is kept within
+     INT_MAX so the reader's own size arithmetic cannot overflow.  */
+  if (Bitmap_Head.biWidth > AT_MAX_IMAGE_DIMENSION ||
+      Bitmap_Head.biHeight > AT_MAX_IMAGE_DIMENSION) {
+    at_exception_fatal_code(&exp, AT_ERROR_UNSUPPORTED, "BMP: %s is too large", filename);
     goto cleanup;
   }
 

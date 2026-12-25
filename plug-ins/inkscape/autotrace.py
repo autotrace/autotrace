@@ -135,10 +135,12 @@ class AutoTrace(inkex.EffectExtension):
         if decoded is None:
             return None  # a mode better handled by the CLI (see rgb_pixels)
         width, height, pixels = decoded
-        if width > 65535 or height > 65535:
+        # The tracing engine stores coordinates as 32-bit floats, capping each
+        # dimension at 2**24 px (issue #558).
+        if width > 16777216 or height > 16777216:
             raise inkex.AbortExtension(
                 _(
-                    "AutoTrace cannot trace an image larger than 65535 px in "
+                    "AutoTrace cannot trace an image larger than 16777216 px in "
                     "either dimension; this one is {}\u00d7{}."
                 ).format(width, height)
             )

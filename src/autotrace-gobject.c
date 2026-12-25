@@ -23,6 +23,7 @@
 #include "config.h"
 
 #include "autotrace-gobject.h"
+#include "private.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -79,10 +80,10 @@ AutotraceBitmap *autotrace_bitmap_new(guint width, guint height, guint channels,
 {
   g_return_val_if_fail(data != NULL, NULL);
   g_return_val_if_fail(width > 0 && height > 0 && channels > 0, NULL);
-  /* at_bitmap_new takes 16-bit width and height; reject anything that would be
-     truncated, or the size check below would pass while at_bitmap_new allocates
-     for the narrowed, smaller dimensions. */
-  g_return_val_if_fail(width <= G_MAXUSHORT && height <= G_MAXUSHORT, NULL);
+  /* at_bitmap_new now takes 32-bit width and height (issue #558), but reject
+     dimensions whose coordinates would lose precision as 32-bit floats, or
+     whose byte count would overflow gsize, before allocating. */
+  g_return_val_if_fail(at_bitmap_dimensions_ok(width, height, channels), NULL);
 
   gsize size = 0;
   gconstpointer bytes = g_bytes_get_data(data, &size);
@@ -90,7 +91,7 @@ AutotraceBitmap *autotrace_bitmap_new(guint width, guint height, guint channels,
   if (size != need)
     return NULL;
 
-  at_bitmap *bitmap = at_bitmap_new((unsigned short)width, (unsigned short)height, channels);
+  at_bitmap *bitmap = at_bitmap_new(width, height, channels);
   if (bitmap == NULL)
     return NULL;
   if (size > 0)

@@ -28,7 +28,11 @@
 #define MR HIST_G_ELEMS *HIST_B_ELEMS
 #define MG HIST_B_ELEMS
 
-typedef unsigned long ColorFreq;
+/* A histogram bin counts pixels of one colour, so it must hold the whole pixel
+   count.  guint64, not unsigned long, which is only 32 bits on 64-bit Windows
+   (LLP64) and would wrap at 2^32 pixels -- reachable since issue #558 lifted
+   the dimension cap (e.g. a 65536x65536 solid image). */
+typedef guint64 ColorFreq;
 typedef ColorFreq *Histogram;
 
 typedef struct {

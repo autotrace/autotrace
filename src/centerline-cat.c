@@ -190,8 +190,8 @@ static void emit_path(const ca_axis *a, int i, at_color color, pixel_outline_lis
   for (int j = 0; j < upto; j++) {
     ca_pt p = ca_path_point(a, i, j);
     at_coord c;
-    c.x = (gushort)CLAMP((long)llround(p.x), 0L, 65535L);
-    c.y = (gushort)CLAMP((long)llround(p.y), 0L, 65535L);
+    c.x = (gint)CLAMP((long)llround(p.x), 0L, (long)G_MAXINT);
+    c.y = (gint)CLAMP((long)llround(p.y), 0L, (long)G_MAXINT);
     if (o.data->len > 0) { /* rounding can collapse adjacent points */
       at_coord last = g_array_index(o.data, at_coord, o.data->len - 1);
       if (last.x == c.x && last.y == c.y)

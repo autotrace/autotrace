@@ -71,7 +71,7 @@ void thin_image(at_bitmap *image, const at_color *bg, cancel_hook *cancel, at_ex
    * copy of the bitmap and to use this to keep
    * track of which colours have not yet been processed,
    * trades time for pathological case memory.....*/
-  long m, n, num_pixels;
+  gint64 m, n, num_pixels;
   at_bitmap bm;
   g_autofree unsigned char *bm_data = NULL; // Autofree pointer
   unsigned int spp = AT_BITMAP_PLANES(image), width = AT_BITMAP_WIDTH(image),
@@ -91,7 +91,7 @@ void thin_image(at_bitmap *image, const at_color *bg, cancel_hook *cancel, at_ex
   memcpy(bm.bitmap, image->bitmap, size);
   /* that clones the image */
 
-  num_pixels = height * width;
+  num_pixels = (gint64)height * width;
   switch (spp) {
   case 3: {
     Pixel *ptr = (Pixel *)AT_BITMAP_BITS(&bm);
@@ -232,7 +232,7 @@ static void thin3(at_bitmap *image, const Pixel colour, const Pixel bg_color, ca
       q = qb[0];
       p = ((q << 2) & 0330);
 
-      y_ptr = ptr + xsize * (ysize - 1);
+      y_ptr = ptr + (gsize)xsize * (ysize - 1);
       for (x = 0; x < xsize; x++) {
         q = qb[x];
         p = ((p << 1) & 0666) | ((q << 3) & 0110);
@@ -314,7 +314,7 @@ static void thin1(at_bitmap *image, unsigned char colour, unsigned char bg_color
       q = qb[0];
       p = ((q << 2) & 0330);
 
-      y_ptr = ptr + xsize * (ysize - 1);
+      y_ptr = ptr + (gsize)xsize * (ysize - 1);
       for (x = 0; x < xsize; x++) {
         q = qb[x];
         p = ((p << 1) & 0666) | ((q << 3) & 0110);

@@ -62,7 +62,11 @@ static at_bitmap input_magick_reader(gchar *filename, at_input_opts_type *opts,
   Image *image = NULL;
   ImageInfo *image_info;
   ImageType image_type;
-  unsigned int i, j, point, np;
+  unsigned int np;
+  /* point indexes the output buffer and reaches columns*rows*np, and i/j are
+     compared against the size_t columns/rows, so all three are gsize (issue
+     #558: a dimension may now exceed 65535). */
+  gsize i, j, point;
   unsigned char red, green, blue;
   at_bitmap bitmap = at_bitmap_init(NULL, 0, 0, 0);
 #if defined(HAVE_IMAGEMAGICK7)
@@ -98,10 +102,12 @@ static at_bitmap input_magick_reader(gchar *filename, at_input_opts_type *opts,
   else
     np = 3;
 
-  /* at_bitmap holds the size as unsigned short.  */
-  if (image->columns > G_MAXUSHORT || image->rows > G_MAXUSHORT) {
-    at_msg_fatal_code(msg_func, msg_data, AT_ERROR_UNSUPPORTED,
-                      "%s is too large (the maximum is 65535x65535 pixels)", filename);
+  /* Coordinates run through the fitter as 32-bit floats, and width*height*np
+     must fit gsize; reject anything too big (issue #558).  columns and rows
+     are size_t, so test them at full width before the unsigned-int helper. */
+  if (image->columns > AT_MAX_IMAGE_DIMENSION || image->rows > AT_MAX_IMAGE_DIMENSION ||
+      !at_bitmap_dimensions_ok(image->columns, image->rows, np)) {
+    at_msg_fatal_code(msg_func, msg_data, AT_ERROR_UNSUPPORTED, "%s is too large", filename);
     DestroyImage(image);
     goto cleanup;
   }

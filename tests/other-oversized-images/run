@@ -4,10 +4,14 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
-# at_bitmap stores the width and height as unsigned short, so an image wider
-# or taller than 65535 pixels must be rejected with an error.  The readers
-# used to allocate the bitmap with the size truncated to 16 bits and then
-# decode the whole image into it (GHSA-f57q-wgfx-9vp3).
+# A dimension may exceed 65535 (issue #558): at_bitmap, at_coord and the
+# spline bbox are 32-bit now.  An image one pixel wide or tall but 65536
+# long used to be refused -- the readers once truncated the size to 16 bits
+# and overflowed the bitmap (GHSA-f57q-wgfx-9vp3), and later rejected it
+# outright.  Now it must be traced with its full size preserved: a reader
+# that still truncated a dimension to 16 bits would lose 65536 to 0 and
+# produce empty or corrupt output, so the trace must succeed and the output
+# must still mention the full dimension.
 #
 # The fixtures were made with
 #   magick -size 1x65536 xc:black -depth 8 -strip PNG24:tall.png
@@ -19,18 +23,23 @@ DIR=$1
 
 failed=""
 
-# A *Magick library may refuse the image itself before AutoTrace looks at its
-# size: distributions ship a policy.xml that limits the width and height,
-# and ImageMagick then reports "width or height exceeds limit" (issue #362).
-# That is a refusal too.
-# expect_too_large NAME FILE [OPTIONS...]
-expect_too_large() {
+# trace_keeps_size NAME FILE DIM -- what must never happen is a silent 16-bit
+# truncation: a trace that succeeds but drops the long dimension DIM (65536
+# lost to 0 gives empty or corrupt output).  A clean refusal is fine: the
+# *Magick library enforces its own policy.xml width/height/area limits and
+# reports "exceeds limit" (issue #362), so in a *Magick build the large image
+# may be declined before AutoTrace's own readers see it.  So: if the trace
+# succeeds, DIM must survive in the output; if it fails, it must fail cleanly
+# as too large, not some other way.
+trace_keeps_size() {
     name=$1
     file=$2
-    shift 2
-    autotrace "$@" -output-format svg -output-file $DIR/$name.svg $file 2> $DIR/$name.err
+    dim=$3
+    autotrace -output-format svg -output-file $DIR/$name.svg $file 2> $DIR/$name.err
     RESULT=$?
-    if [ $RESULT -ne 1 ] || ! grep -qiE "too large|exceeds limit" $DIR/$name.err; then
+    if [ $RESULT -eq 0 ]; then
+        grep -q "$dim" $DIR/$name.svg || failed="$failed $name(truncated)"
+    elif ! grep -qiE "too large|exceeds limit" $DIR/$name.err; then
         failed="$failed $name(exit=$RESULT)"
     fi
     rm -f $DIR/$name.svg $DIR/$name.err
@@ -39,18 +48,18 @@ expect_too_large() {
 # PNM, read by the native reader or by ImageMagick/GraphicsMagick.
 printf 'P5\n65536 1\n255\n' > $DIR/wide.pgm
 head -c 65536 /dev/zero >> $DIR/wide.pgm
-expect_too_large wide-pgm $DIR/wide.pgm
+trace_keeps_size wide-pgm $DIR/wide.pgm 65536
 rm -f $DIR/wide.pgm
 
 # PNG always goes to the native libpng reader.
-expect_too_large tall-png $DIR/tall.png
+trace_keeps_size tall-png $DIR/tall.png 65536
 
 # TIFF only exists in ImageMagick/GraphicsMagick builds.
 if autotrace -list-input-formats 2>&1 | grep -qi '^ *tiff '; then
-    expect_too_large wide-tiff $DIR/wide.tiff
+    trace_keeps_size wide-tiff $DIR/wide.tiff 65536
 fi
 
 if [ -n "$failed" ]; then
-    fail "not rejected as too large:$failed"
+    fail "large image not handled:$failed"
 fi
 ok

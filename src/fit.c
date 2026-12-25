@@ -560,7 +560,7 @@ static gboolean progress_then_cancelled(unsigned this_list, unsigned n_lists,
 
 spline_list_array_type fitted_splines(pixel_outline_list_type pixel_outline_list,
                                       fitting_opts_type *fitting_opts, at_distance_map *dist,
-                                      unsigned short width, unsigned short height,
+                                      unsigned int width, unsigned int height,
                                       const gfloat *subpixel_cov, at_exception_type *exception,
                                       at_progress_func notify_progress, gpointer progress_data,
                                       at_testcancel_func test_cancel, gpointer testcancel_data)
