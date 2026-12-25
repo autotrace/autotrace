@@ -112,12 +112,114 @@ static gboolean output_metafiledescription(FILE *fdes, const char *string)
   return TRUE;
 }
 
+/* CGM VDC integers are 16-bit here, so a coordinate must fit the signed 16-bit
+   range (0x7FFF = 32767).  SCALE is 1.0 for a picture that already fits, which
+   keeps the output byte-identical; for a larger one (issue #558 lifted the image
+   dimension limit, so a coordinate can now exceed 65535 and used to wrap here,
+   issue #590) it shrinks the whole picture uniformly into the range.
+
+   vdc() converts a coordinate.  The VDC integers are signed, and a spline's
+   control point can legitimately fall just outside the image (tangent-derived),
+   so a scaled coordinate is clamped to the signed range, not to zero, and
+   returned as its two's-complement encoding. */
+static uint16_t vdc(double v, double scale)
+{
+  if (scale < 1.0) {
+    double s = v * scale;
+    long r = (long)(s < 0 ? s - 0.5 : s + 0.5); /* round to nearest */
+
+    if (r < -32768)
+      r = -32768;
+    else if (r > 32767)
+      r = 32767;
+    return (uint16_t)(gint16)r;
+  }
+  return (uint16_t)v;
+}
+
+/* vdc_span() converts one of the VDC-extent bounds.  An extreme aspect ratio
+   can round the short axis down to zero, which is a degenerate (zero-area)
+   coordinate mapping for a reader, so a scaled extent is kept at least one unit
+   the way the WMF writer's scaled_extent() is.  The extent passed in is always
+   non-negative (the picture is 0..width by 0..height). */
+static uint16_t vdc_span(double v, double scale)
+{
+  if (scale < 1.0) {
+    long r = (long)(v * scale + 0.5); /* round to nearest; v >= 0 */
+
+    if (r < 1)
+      r = 1;
+    else if (r > 32767)
+      r = 32767;
+    return (uint16_t)r;
+  }
+  return (uint16_t)v;
+}
+
+static void fold(double v, double *hi, double *lo)
+{
+  if (v > *hi)
+    *hi = v;
+  if (v < *lo)
+    *lo = v;
+}
+
+/* Choose a uniform scale that maps every coordinate actually written into the
+   signed 16-bit VDC range, so a large picture shrinks uniformly instead of
+   being clipped (#590).  fit_one_spline() builds Bézier control points from
+   unconstrained tangents, so a control point can fall outside the 0..width by
+   0..height picture; the scale is taken from the real extrema of the written
+   values (x and the y-flipped ury - y), not just the picture bounds.  A picture
+   that already fits keeps a scale of exactly 1.0, so its output is unchanged. */
+static double cgm_scale(spline_list_array_type shape, int llx, int lly, int urx, int ury)
+{
+  double hi = 0.0, lo = 0.0;
+  unsigned i, j;
+
+  fold(urx, &hi, &lo);
+  fold(ury, &hi, &lo);
+  fold(llx, &hi, &lo);
+  fold(lly, &hi, &lo);
+
+  for (i = 0; i < SPLINE_LIST_ARRAY_LENGTH(shape); i++) {
+    spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, i);
+
+    for (j = 0; j < SPLINE_LIST_LENGTH(list); j++) {
+      spline_type s = SPLINE_LIST_ELT(list, j);
+
+      fold(START_POINT(s).x, &hi, &lo);
+      fold(ury - START_POINT(s).y, &hi, &lo);
+      fold(END_POINT(s).x, &hi, &lo);
+      fold(ury - END_POINT(s).y, &hi, &lo);
+      if (SPLINE_DEGREE(s) != LINEARTYPE) {
+        fold(CONTROL1(s).x, &hi, &lo);
+        fold(ury - CONTROL1(s).y, &hi, &lo);
+        fold(CONTROL2(s).x, &hi, &lo);
+        fold(ury - CONTROL2(s).y, &hi, &lo);
+      }
+    }
+  }
+
+  double scale = 1.0;
+
+  if (hi > 32767.0)
+    scale = 32767.0 / hi;
+  if (lo < -32768.0) {
+    double s = -32768.0 / lo;
+
+    if (s < scale)
+      scale = s;
+  }
+  return scale;
+}
+
 int output_cgm_writer(FILE *cgm_file, gchar *name, int llx, int lly, int urx, int ury,
                       at_output_opts_type *opts, spline_list_array_type shape, at_msg_func msg_func,
                       gpointer msg_data, gpointer user_data)
 {
   unsigned this_list;
   const char *version_string = at_version(TRUE);
+  double scale = cgm_scale(shape, llx, lly, urx, ury);
 
   output_beginmetafilename(cgm_file, name);
 
@@ -138,10 +240,10 @@ int output_cgm_writer(FILE *cgm_file, gchar *name, int llx, int lly, int urx, in
   write16(cgm_file, 0x0001);
 
   write16(cgm_file, 0x20C8); /* vdc extend */
-  write16(cgm_file, (uint16_t)llx /*0x0000 */);
-  write16(cgm_file, (uint16_t)urx /*0x7FFF */);
-  write16(cgm_file, (uint16_t)ury /*0x7FFF */);
-  write16(cgm_file, (uint16_t)lly /*0x0000 */);
+  write16(cgm_file, vdc(llx, scale) /*0x0000 */);
+  write16(cgm_file, vdc_span(urx, scale) /*0x7FFF */);
+  write16(cgm_file, vdc_span(ury, scale) /*0x7FFF */);
+  write16(cgm_file, vdc(lly, scale) /*0x0000 */);
 
   write16(cgm_file, 0x0080); /* begin picture body */
 
@@ -193,21 +295,21 @@ int output_cgm_writer(FILE *cgm_file, gchar *name, int llx, int lly, int urx, in
 
       if (SPLINE_DEGREE(s) == LINEARTYPE) {
         write16(cgm_file, 0x4028); /* polyline */
-        write16(cgm_file, (uint16_t)START_POINT(s).x);
-        write16(cgm_file, (uint16_t)(ury - START_POINT(s).y));
-        write16(cgm_file, (uint16_t)END_POINT(s).x);
-        write16(cgm_file, (uint16_t)(ury - END_POINT(s).y));
+        write16(cgm_file, vdc(START_POINT(s).x, scale));
+        write16(cgm_file, vdc(ury - START_POINT(s).y, scale));
+        write16(cgm_file, vdc(END_POINT(s).x, scale));
+        write16(cgm_file, vdc(ury - END_POINT(s).y, scale));
       } else {
         write16(cgm_file, 0x4352); /* polybezier */
         write16(cgm_file, 0x0002); /* continuous */
-        write16(cgm_file, (uint16_t)START_POINT(s).x);
-        write16(cgm_file, (uint16_t)(ury - START_POINT(s).y));
-        write16(cgm_file, (uint16_t)CONTROL1(s).x);
-        write16(cgm_file, (uint16_t)(ury - CONTROL1(s).y));
-        write16(cgm_file, (uint16_t)CONTROL2(s).x);
-        write16(cgm_file, (uint16_t)(ury - CONTROL2(s).y));
-        write16(cgm_file, (uint16_t)END_POINT(s).x);
-        write16(cgm_file, (uint16_t)(ury - END_POINT(s).y));
+        write16(cgm_file, vdc(START_POINT(s).x, scale));
+        write16(cgm_file, vdc(ury - START_POINT(s).y, scale));
+        write16(cgm_file, vdc(CONTROL1(s).x, scale));
+        write16(cgm_file, vdc(ury - CONTROL1(s).y, scale));
+        write16(cgm_file, vdc(CONTROL2(s).x, scale));
+        write16(cgm_file, vdc(ury - CONTROL2(s).y, scale));
+        write16(cgm_file, vdc(END_POINT(s).x, scale));
+        write16(cgm_file, vdc(ury - END_POINT(s).y, scale));
       }
     }
   }
