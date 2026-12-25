@@ -14,10 +14,6 @@
 #     magick -size 24x24 xc:white +antialias -fill black \
 #       -draw "circle 12,12 12,4" -type grayscale \
 #       -define png:color-type=0 input.png
-# wide.png is too wide for any reader (at_bitmap holds the size as unsigned
-# short):
-#     magick -size 70000x1 xc:white -type bilevel -define png:bit-depth=1 \
-#       -define png:color-type=0 wide.png
 # The broken files are made below.  Only the codes that every reader
 # gives are checked: a build with ImageMagick reads BMP, TGA and PNM
 # through it.
@@ -42,7 +38,6 @@ head -c 60 $DIR/input.png > $B/truncated.png
     open $B/missing.pnm open $B/missing.gf \
     format $B/bad.bmp format $B/short.tga format $B/bad.pnm \
     format $B/empty.gf format $B/truncated.png \
-    unsupported $DIR/wide.png \
     > $DIR/out.log 2>&1
 RESULT=$?
 

@@ -27,7 +27,7 @@ int main(void)
   autotrace_init();
 
   /* A black square on a white ground: a handful of outlines and splines. */
-  unsigned short W = 60, H = 60;
+  unsigned int W = 60, H = 60;
   unsigned char *px = g_malloc((gsize)W * H * 3);
   memset(px, 0xff, (gsize)W * H * 3);
   for (int y = 10; y < 50; y++)
@@ -55,8 +55,19 @@ int main(void)
   if (at_bitmap_new_from_data(1, 1, 3, NULL) != NULL ||
       at_bitmap_new_from_data(0, 0, 3, probe) != NULL ||
       at_bitmap_new_from_data(1, 1, 2, probe) != NULL ||
-      at_bitmap_new_from_data(1, 1, 4, probe) != NULL) {
+      at_bitmap_new_from_data(1, 1, 4, probe) != NULL ||
+      /* Over the 2^24 (16777216) dimension cap: rejected before the size is
+         computed, so the tiny probe buffer is never read (issue #558). */
+      at_bitmap_new_from_data(16777217, 1, 3, probe) != NULL ||
+      at_bitmap_new_from_data(1, 16777217, 3, probe) != NULL) {
     g_printerr("at_bitmap_new_from_data accepted a bad request\n");
+    return 1;
+  }
+
+  /* at_bitmap_new() must return NULL (not an empty, non-NULL bitmap) for
+     oversized dimensions, per its documented contract (issue #558). */
+  if (at_bitmap_new(16777217, 1, 1) != NULL || at_bitmap_new(1, 16777217, 1) != NULL) {
+    g_printerr("at_bitmap_new accepted an oversized request\n");
     return 1;
   }
 
@@ -72,7 +83,7 @@ int main(void)
     g_printerr("output_count disagrees with the macro\n");
     rc = 1;
   }
-  unsigned short gw = 0, gh = 0;
+  unsigned int gw = 0, gh = 0;
   at_splines_get_size(sp, &gw, &gh);
   if (gw != sp->width || gh != sp->height) {
     g_printerr("get_size disagrees with the struct\n");

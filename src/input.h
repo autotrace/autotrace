@@ -58,7 +58,7 @@ extern int at_input_add_handler_full(const gchar *suffix, const gchar *descripti
    at_bitmap_new is for autotrace library user.
    at_bitmap_init is for input-handler developer.
    Don't use at_bitmap_new in your input-handler. */
-extern at_bitmap at_bitmap_init(unsigned char *area, unsigned short width, unsigned short height,
+extern at_bitmap at_bitmap_init(unsigned char *area, unsigned int width, unsigned int height,
                                 unsigned int planes);
 
 /* TODO: free storage */

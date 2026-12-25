@@ -44,7 +44,9 @@
 
 typedef struct {
   guint32 colour; /* packed channels, 8 bits each */
-  gulong count;
+  guint64 count;  /* pixels of this colour; 64-bit so it can't wrap past 2^32
+                     on LLP64 (unsigned long is 32-bit on 64-bit Windows) for a
+                     large image (issue #558). */
 } colour_count;
 
 static guint32 pack(const unsigned char *p, unsigned np)
@@ -154,12 +156,12 @@ static GArray *find_palette(const at_bitmap *bitmap, gboolean *flat, int needed,
   GArray *palette = g_array_new(FALSE, FALSE, sizeof(guint32));
   GArray *member = g_array_new(FALSE, FALSE, sizeof(unsigned));
   /* The pixels of each cluster's own colour, its most frequent one.  */
-  GArray *own = g_array_new(FALSE, FALSE, sizeof(gulong));
+  GArray *own = g_array_new(FALSE, FALSE, sizeof(guint64));
   GHashTableIter iter;
   gpointer key, value;
   unsigned big = 0;
   guint32 run_colour = 0;
-  gulong run = 0;
+  guint64 run = 0;
 
   /* Count the flat colours a run at a time: flat artwork has long runs of
      one colour.  Keys can't be 0 in a direct hash table: offset them.  */
@@ -179,7 +181,7 @@ static GArray *find_palette(const at_bitmap *bitmap, gboolean *flat, int needed,
     }
     if (run && (!counted || colour != run_colour)) {
       gpointer key_colour = GUINT_TO_POINTER(run_colour);
-      gulong c = GPOINTER_TO_SIZE(g_hash_table_lookup(counts, key_colour));
+      guint64 c = GPOINTER_TO_SIZE(g_hash_table_lookup(counts, key_colour));
       g_hash_table_insert(counts, key_colour, GSIZE_TO_POINTER(c + run));
       run = 0;
     }
@@ -248,8 +250,7 @@ static GArray *find_palette(const at_bitmap *bitmap, gboolean *flat, int needed,
       j = g_array_index(member, unsigned, i);
       colour_count cluster = g_array_index(clusters, colour_count, j);
       if (cluster.count >= MIN_PIXELS && c.colour != cluster.colour &&
-          10 * (guint64)c.count < cluster.count &&
-          2 * (guint64)c.count < g_array_index(own, gulong, j))
+          10 * c.count < cluster.count && 2 * c.count < g_array_index(own, guint64, j))
         g_hash_table_insert(minor, GUINT_TO_POINTER(c.colour + 1),
                             GUINT_TO_POINTER(cluster.colour + 1));
     }

@@ -18,9 +18,14 @@
 extern "C" {
 #endif /* __cplusplus */
 
-/* Cartesian points.  */
+/* Cartesian points.  Signed so that coordinate differences (b.x - a.x, used
+   throughout corner detection and fitting) promote to signed arithmetic, as
+   they did when the fields were gushort.  Widened from gushort to lift the
+   65535 px image-size limit (issue #558); the input readers cap dimensions at
+   16777216 (2^24), so a coordinate always fits and stays exact when the fitter
+   converts it to a 32-bit float (at_real_coord). */
 typedef struct _at_coord {
-  gushort x, y;
+  gint x, y;
 } at_coord;
 
 typedef struct _at_real_coord {

@@ -35,4 +35,18 @@ void at_input_set_fallback_handler(at_input_func reader, gpointer user_data);
 int at_output_init(void);
 int at_param_init(void);
 int at_module_init(void);
+
+/* The largest width or height AutoTrace accepts for an image (issue #558).
+   Two limits meet at 2^24: pixel coordinates run through the fitting code as
+   32-bit floats (at_real_coord), whose 24-bit mantissa holds every integer up
+   to 2^24 exactly but not beyond, so larger coordinates would make distinct
+   pixels collapse; and it keeps a bitmap's byte size well inside a 64-bit
+   gsize.  16777216 px is 256 times the old 65535 limit -- ample for the long
+   high-resolution scans #558 is about -- so nothing real is lost.  */
+#define AT_MAX_IMAGE_DIMENSION (1 << 24)
+
+/* TRUE if an image this size can be stored and traced: each axis within
+   AT_MAX_IMAGE_DIMENSION, and the width*height*planes byte count within gsize
+   (which it can exceed on a 32-bit build even when each axis is in range).  */
+gboolean at_bitmap_dimensions_ok(unsigned int width, unsigned int height, unsigned int planes);
 #endif /* Not def: PRIVATE_H */

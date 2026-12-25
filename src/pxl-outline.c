@@ -60,41 +60,40 @@ typedef enum {
 
 #define COMPUTE_COL_DELTA(dir) ((dir) == WEST ? -1 : (dir) == EAST ? +1 : 0)
 
-static pixel_outline_type find_one_outline(at_bitmap *, edge_type, unsigned short, unsigned short,
+static pixel_outline_type find_one_outline(at_bitmap *, edge_type, unsigned int, unsigned int,
                                            at_bitmap *, gboolean, gboolean, at_exception_type *);
-static pixel_outline_type find_one_centerline(at_bitmap *, direction_type, unsigned short,
-                                              unsigned short, at_bitmap *);
+static pixel_outline_type find_one_centerline(at_bitmap *, direction_type, unsigned int,
+                                              unsigned int, at_bitmap *);
 static void append_pixel_outline(pixel_outline_list_type *, pixel_outline_type,
                                  at_exception_type *);
 static void record_top_edges(at_bitmap *, const pixel_outline_type *, guint, guint *);
 static guint hole_parent(at_bitmap *, const pixel_outline_list_type *, const GArray *,
-                         const guint *, unsigned short, unsigned short, at_color);
+                         const guint *, unsigned int, unsigned int, at_color);
 static void group_holes(pixel_outline_list_type *, const GArray *);
 static pixel_outline_type new_pixel_outline(void);
 static void free_pixel_outline(pixel_outline_type *);
 static void concat_pixel_outline(pixel_outline_type *, const pixel_outline_type *);
 static void append_outline_pixel(pixel_outline_type *, at_coord);
 static void restore_square_corners(pixel_outline_type *);
-static gboolean is_marked_edge(edge_type, unsigned short, unsigned short, at_bitmap *);
-static gboolean is_outline_edge(edge_type, at_bitmap *, unsigned short, unsigned short, at_color,
+static gboolean is_marked_edge(edge_type, unsigned int, unsigned int, at_bitmap *);
+static gboolean is_outline_edge(edge_type, at_bitmap *, unsigned int, unsigned int, at_color,
                                 at_exception_type *);
-static gboolean is_unmarked_outline_edge(unsigned short, unsigned short, edge_type, at_bitmap *,
+static gboolean is_unmarked_outline_edge(unsigned int, unsigned int, edge_type, at_bitmap *,
                                          at_bitmap *, at_color, at_exception_type *);
 
-static void mark_edge(edge_type e, unsigned short, unsigned short, at_bitmap *);
+static void mark_edge(edge_type e, unsigned int, unsigned int, at_bitmap *);
 
-static gboolean is_marked_dir(unsigned short, unsigned short, direction_type, at_bitmap *);
-static gboolean is_other_dir_marked(unsigned short, unsigned short, direction_type, at_bitmap *);
-static void mark_dir(unsigned short, unsigned short, direction_type, at_bitmap *);
-static gboolean next_unmarked_pixel(unsigned short *, unsigned short *, direction_type *,
-                                    at_bitmap *, at_bitmap *);
+static gboolean is_marked_dir(unsigned int, unsigned int, direction_type, at_bitmap *);
+static gboolean is_other_dir_marked(unsigned int, unsigned int, direction_type, at_bitmap *);
+static void mark_dir(unsigned int, unsigned int, direction_type, at_bitmap *);
+static gboolean next_unmarked_pixel(unsigned int *, unsigned int *, direction_type *, at_bitmap *,
+                                    at_bitmap *);
 
-static gboolean is_valid_dir(unsigned short, unsigned short, direction_type, at_bitmap *,
-                             at_bitmap *);
+static gboolean is_valid_dir(unsigned int, unsigned int, direction_type, at_bitmap *, at_bitmap *);
 
-static at_coord next_point(at_bitmap *, edge_type *, unsigned short *, unsigned short *, at_color,
+static at_coord next_point(at_bitmap *, edge_type *, unsigned int *, unsigned int *, at_color,
                            gboolean, at_bitmap *, at_exception_type *);
-static unsigned num_neighbors(unsigned short, unsigned short, at_bitmap *);
+static unsigned num_neighbors(unsigned int, unsigned int, at_bitmap *);
 
 /* No outside outline: see group_holes(). */
 #define NO_PARENT G_MAXUINT
@@ -119,7 +118,7 @@ pixel_outline_list_type find_outline_pixels(at_bitmap *bitmap, at_color *bg_colo
                                             gpointer testcancel_data, at_exception_type *exp)
 {
   pixel_outline_list_type outline_list;
-  unsigned short row, col;
+  unsigned int row, col;
   at_bitmap *marked = at_bitmap_new(AT_BITMAP_WIDTH(bitmap), AT_BITMAP_HEIGHT(bitmap), 1);
   gsize max_progress = (gsize)AT_BITMAP_HEIGHT(bitmap) * AT_BITMAP_WIDTH(bitmap);
   /* Only with a background colour, to put holes in place (issue #379). */
@@ -230,12 +229,12 @@ cleanup:
    to the coordinate list. */
 
 static pixel_outline_type find_one_outline(at_bitmap *bitmap, edge_type original_edge,
-                                           unsigned short original_row, unsigned short original_col,
+                                           unsigned int original_row, unsigned int original_col,
                                            at_bitmap *marked, gboolean clockwise, gboolean ignore,
                                            at_exception_type *exp)
 {
   pixel_outline_type outline = {0};
-  unsigned short row = original_row, col = original_col;
+  unsigned int row = original_row, col = original_col;
   edge_type edge = original_edge;
   at_coord pos;
 
@@ -265,7 +264,7 @@ cleanup:
   return outline;
 }
 
-static gboolean is_valid_dir(unsigned short row, unsigned short col, direction_type dir,
+static gboolean is_valid_dir(unsigned int row, unsigned int col, direction_type dir,
                              at_bitmap *bitmap, at_bitmap *marked)
 {
 
@@ -463,13 +462,13 @@ cleanup:
 }
 
 static pixel_outline_type find_one_centerline(at_bitmap *bitmap, direction_type search_dir,
-                                              unsigned short original_row,
-                                              unsigned short original_col, at_bitmap *marked)
+                                              unsigned int original_row, unsigned int original_col,
+                                              at_bitmap *marked)
 {
   pixel_outline_type outline = new_pixel_outline();
   direction_type original_dir = search_dir;
-  unsigned short row = original_row, col = original_col;
-  unsigned short prev_row, prev_col;
+  unsigned int row = original_row, col = original_col;
+  unsigned int prev_row, prev_col;
   at_coord pos;
 
   outline.open = FALSE;
@@ -543,12 +542,12 @@ static void append_pixel_outline(pixel_outline_list_type *outline_list, pixel_ou
 static void record_top_edges(at_bitmap *bitmap, const pixel_outline_type *outline, guint index,
                              guint *owner)
 {
-  unsigned short width = AT_BITMAP_WIDTH(bitmap), height = AT_BITMAP_HEIGHT(bitmap);
+  unsigned int width = AT_BITMAP_WIDTH(bitmap), height = AT_BITMAP_HEIGHT(bitmap);
   unsigned i, n = O_LENGTH(*outline);
 
   for (i = 0; i < n; i++) {
     at_coord a = O_COORDINATE(*outline, i), b = O_COORDINATE(*outline, O_NEXT(*outline, i));
-    unsigned short row, col;
+    unsigned int row, col;
     at_color c;
 
     /* A horizontal edge at height Y is the top edge of row HEIGHT - Y. */
@@ -569,8 +568,8 @@ static void record_top_edges(at_bitmap *bitmap, const pixel_outline_type *outlin
    region's colour leads to a top edge of the region, which is either on its
    outside outline or on one of its holes, traced already in both cases. */
 static guint hole_parent(at_bitmap *bitmap, const pixel_outline_list_type *list,
-                         const GArray *parents, const guint *owner, unsigned short row,
-                         unsigned short col, at_color color)
+                         const GArray *parents, const guint *owner, unsigned int row,
+                         unsigned int col, at_color color)
 {
   guint index;
 
@@ -687,7 +686,7 @@ static void append_outline_pixel(pixel_outline_type *o, at_coord c)
 
 /* Is this really an edge and is it still unmarked? */
 
-static gboolean is_unmarked_outline_edge(unsigned short row, unsigned short col, edge_type edge,
+static gboolean is_unmarked_outline_edge(unsigned int row, unsigned int col, edge_type edge,
                                          at_bitmap *bitmap, at_bitmap *marked, at_color color,
                                          at_exception_type *exp)
 {
@@ -698,8 +697,8 @@ static gboolean is_unmarked_outline_edge(unsigned short row, unsigned short col,
 /* We check to see if the edge of the pixel at position ROW and COL
    is an outline edge */
 
-static gboolean is_outline_edge(edge_type edge, at_bitmap *bitmap, unsigned short row,
-                                unsigned short col, at_color color, at_exception_type *exp)
+static gboolean is_outline_edge(edge_type edge, at_bitmap *bitmap, unsigned int row,
+                                unsigned int col, at_color color, at_exception_type *exp)
 {
   /* If this pixel isn't of the same color, it's not part of the outline. */
   if (!at_bitmap_equal_color(bitmap, row, col, &color))
@@ -731,37 +730,37 @@ static gboolean is_outline_edge(edge_type edge, at_bitmap *bitmap, unsigned shor
    The position ROW and COL should be inside the bitmap MARKED. EDGE can be
    NO_EDGE. */
 
-static void mark_edge(edge_type edge, unsigned short row, unsigned short col, at_bitmap *marked)
+static void mark_edge(edge_type edge, unsigned int row, unsigned int col, at_bitmap *marked)
 {
   *AT_BITMAP_PIXEL(marked, row, col) |= 1 << edge;
 }
 
 /* Mark the direction of the pixel ROW/COL in MARKED. */
 
-static void mark_dir(unsigned short row, unsigned short col, direction_type dir, at_bitmap *marked)
+static void mark_dir(unsigned int row, unsigned int col, direction_type dir, at_bitmap *marked)
 {
   *AT_BITMAP_PIXEL(marked, row, col) |= 1 << dir;
 }
 
 /* Test if the direction of pixel at ROW/COL in MARKED is marked. */
 
-static gboolean is_marked_dir(unsigned short row, unsigned short col, direction_type dir,
+static gboolean is_marked_dir(unsigned int row, unsigned int col, direction_type dir,
                               at_bitmap *marked)
 {
   return (gboolean)((*AT_BITMAP_PIXEL(marked, row, col) & 1 << dir) != 0);
 }
 
-static gboolean is_other_dir_marked(unsigned short row, unsigned short col, direction_type dir,
+static gboolean is_other_dir_marked(unsigned int row, unsigned int col, direction_type dir,
                                     at_bitmap *marked)
 {
   return (gboolean)((*AT_BITMAP_PIXEL(marked, row, col) &
                      (255 - (1 << dir) - (1 << ((dir + 4) % 8)))) != 0);
 }
 
-static gboolean next_unmarked_pixel(unsigned short *row, unsigned short *col, direction_type *dir,
+static gboolean next_unmarked_pixel(unsigned int *row, unsigned int *col, direction_type *dir,
                                     at_bitmap *bitmap, at_bitmap *marked)
 {
-  unsigned short orig_row = *row, orig_col = *col;
+  unsigned int orig_row = *row, orig_col = *col;
   direction_type orig_dir = *dir, test_dir = *dir;
 
   do {
@@ -798,7 +797,7 @@ static gboolean next_unmarked_pixel(unsigned short *row, unsigned short *col, di
 
 /* Return the number of pixels adjacent to pixel ROW/COL that are black. */
 
-static unsigned num_neighbors(unsigned short row, unsigned short col, at_bitmap *bitmap)
+static unsigned num_neighbors(unsigned int row, unsigned int col, at_bitmap *bitmap)
 {
   unsigned dir, count = 0;
   at_color color;
@@ -818,7 +817,7 @@ static unsigned num_neighbors(unsigned short row, unsigned short col, at_bitmap 
 
 /* Test if the edge EDGE at ROW/COL in MARKED is marked.  */
 
-static gboolean is_marked_edge(edge_type edge, unsigned short row, unsigned short col,
+static gboolean is_marked_edge(edge_type edge, unsigned int row, unsigned int col,
                                at_bitmap *marked)
 {
   return (gboolean)(edge == NO_EDGE ? FALSE
@@ -826,8 +825,8 @@ static gboolean is_marked_edge(edge_type edge, unsigned short row, unsigned shor
 }
 
 /* Both edges EDGE1 at ROW1/COL1 and EDGE2 at ROW2/COL2 are marked in MARKED.  */
-static gboolean both_edges_marked(edge_type edge1, unsigned short row1, unsigned short col1,
-                                  edge_type edge2, unsigned short row2, unsigned short col2,
+static gboolean both_edges_marked(edge_type edge1, unsigned int row1, unsigned int col1,
+                                  edge_type edge2, unsigned int row2, unsigned int col2,
                                   at_bitmap *marked)
 {
   return is_marked_edge(edge1, row1, col1, marked) && is_marked_edge(edge2, row2, col2, marked);
@@ -838,9 +837,9 @@ static gboolean both_edges_marked(edge_type edge1, unsigned short row1, unsigned
 #define UNMARKED_OUTLINE_EDGE(edge, row, col)                                                      \
   is_unmarked_outline_edge(row, col, edge, bitmap, marked, color, exp)
 
-static at_coord next_point(at_bitmap *bitmap, edge_type *edge, unsigned short *row,
-                           unsigned short *col, at_color color, gboolean clockwise,
-                           at_bitmap *marked, at_exception_type *exp)
+static at_coord next_point(at_bitmap *bitmap, edge_type *edge, unsigned int *row, unsigned int *col,
+                           at_color color, gboolean clockwise, at_bitmap *marked,
+                           at_exception_type *exp)
 {
   at_coord pos = {0, 0};
 
@@ -1105,8 +1104,8 @@ static at_coord step(at_coord a, at_coord b)
 {
   at_coord d;
 
-  d.x = (unsigned short)(b.x - a.x);
-  d.y = (unsigned short)(b.y - a.y);
+  d.x = b.x - a.x;
+  d.y = b.y - a.y;
   return d;
 }
 
@@ -1115,8 +1114,8 @@ static gboolean same_step(at_coord a, at_coord b)
   return a.x == b.x && a.y == b.y;
 }
 
-/* A horizontal or vertical step.  Steps are stored as unsigned short, so -1
-   is 0xffff; only zero matters here.  */
+/* A horizontal or vertical step: exactly one of the two components is zero
+   (the other is the signed +1/-1 of the step direction).  */
 static gboolean is_straight_step(at_coord d)
 {
   return (d.x == 0) != (d.y == 0);
@@ -1157,12 +1156,12 @@ static void restore_square_corners(pixel_outline_type *outline)
 
       if (is_straight_step(before) && same_step(before, step(pm3, pm2)) &&
           is_straight_step(after) && same_step(after, step(p1, p2)) &&
-          (before.x == 0) != (after.x == 0) && (unsigned short)(before.x + after.x) == diag.x &&
-          (unsigned short)(before.y + after.y) == diag.y) {
+          (before.x == 0) != (after.x == 0) && (unsigned int)(before.x + after.x) == diag.x &&
+          (unsigned int)(before.y + after.y) == diag.y) {
         at_coord corner;
 
-        corner.x = (unsigned short)(pm1.x + before.x);
-        corner.y = (unsigned short)(pm1.y + before.y);
+        corner.x = (unsigned int)(pm1.x + before.x);
+        corner.y = (unsigned int)(pm1.y + before.y);
         g_array_append_val(out, corner);
       }
     }

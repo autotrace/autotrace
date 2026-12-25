@@ -284,8 +284,8 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
 
   splines = g_new(at_splines_type, 1);
   *splines = new_spline_list_array();
-  splines->width = (unsigned short)width;
-  splines->height = (unsigned short)height;
+  splines->width = (unsigned int)width;
+  splines->height = (unsigned int)height;
   splines->centerline = FALSE;
   splines->preserve_width = FALSE;
   splines->width_weight_factor = fitting_opts->width_weight_factor;

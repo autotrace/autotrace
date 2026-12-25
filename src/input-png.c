@@ -18,6 +18,7 @@
 #include "logreport.h"
 #include <png.h>
 #include "input-png.h"
+#include "private.h"
 
 static void handle_warning(png_structp png, const gchar *message)
 {
@@ -113,7 +114,7 @@ static int load_image(at_bitmap *image, FILE *stream, at_input_opts_type *opts,
   png_structp png;
   png_infop info, end_info;
   png_bytep *volatile rows = NULL;
-  unsigned short width, height, row;
+  unsigned int width, height, row;
   int pixel_size;
   int result = 1;
 
@@ -133,17 +134,17 @@ static int load_image(at_bitmap *image, FILE *stream, at_input_opts_type *opts,
   set_up_transforms(png, info, opts);
   CHECK_ERROR();
 
-  /* at_bitmap holds the size as unsigned short.  */
-  if (png_get_image_width(png, info) > G_MAXUSHORT ||
-      png_get_image_height(png, info) > G_MAXUSHORT) {
-    at_exception_fatal_code(exp, AT_ERROR_UNSUPPORTED,
-                            "PNG: image is too large (the maximum is 65535x65535 pixels)");
-    result = 0;
-    goto cleanup;
-  }
   width = png_get_image_width(png, info);
   height = png_get_image_height(png, info);
   pixel_size = (png_get_color_type(png, info) == PNG_COLOR_TYPE_GRAY) ? 1 : 3;
+  /* Coordinates run through the fitter as 32-bit floats, and width*height*
+     pixel_size must fit gsize; reject anything too big (issue #558).  libpng's
+     own default user limit (1e6) usually bites long before this.  */
+  if (!at_bitmap_dimensions_ok(width, height, pixel_size)) {
+    at_exception_fatal_code(exp, AT_ERROR_UNSUPPORTED, "PNG: image is too large");
+    result = 0;
+    goto cleanup;
+  }
   if (png_get_rowbytes(png, info) != (png_size_t)width * pixel_size) {
     at_exception_fatal_code(exp, AT_ERROR_UNSUPPORTED, "PNG: unexpected row layout");
     result = 0;

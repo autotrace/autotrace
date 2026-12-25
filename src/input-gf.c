@@ -293,8 +293,9 @@ static void get_character_bitmap(gf_char_t *sym)
     return;
   }
 
-  /* sym->width and sym->height, and at_bitmap after them, are unsigned
-     short.  */
+  /* sym->width and sym->height are unsigned short.  65535 px is a generous
+     ceiling for a single font glyph, so this reader keeps the 16-bit limit
+     even though at_bitmap itself now allows larger images (issue #558).  */
   if (width > G_MAXUSHORT || height > G_MAXUSHORT)
     gf_fatal(sym->font, AT_ERROR_UNSUPPORTED, "character %u is too large (%ldx%ld pixels)",
              sym->charcode, width, height);

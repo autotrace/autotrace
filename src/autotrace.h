@@ -135,7 +135,7 @@ struct _at_spline_list_array_type {
   unsigned length;
 
   /* splines bbox */
-  unsigned short height, width;
+  unsigned int height, width;
 
   /* the values for following members are inherited from
      at_fitting_opts_type */
@@ -423,8 +423,8 @@ struct _at_output_opts_type {
 };
 
 struct _at_bitmap {
-  unsigned short height;
-  unsigned short width;
+  unsigned int height;
+  unsigned int width;
   unsigned char *bitmap;
   unsigned int np;
 };
@@ -568,7 +568,11 @@ void at_output_opts_free(at_output_opts_type *opts);
    returns. */
 at_bitmap *at_bitmap_read(at_bitmap_reader *reader, gchar *filename, at_input_opts_type *opts,
                           at_msg_func msg_func, gpointer msg_data);
-at_bitmap *at_bitmap_new(unsigned short width, unsigned short height, unsigned int planes);
+/* WIDTH and HEIGHT must not exceed 16777216 (2^24): pixel coordinates are
+   stored as signed int (at_coord) and must stay exact as 32-bit floats in the
+   fitter.  A larger bitmap is rejected (at_bitmap_init returns an empty one and
+   at_bitmap_new NULL).  */
+at_bitmap *at_bitmap_new(unsigned int width, unsigned int height, unsigned int planes);
 at_bitmap *at_bitmap_copy(const at_bitmap *src);
 
 /* Build a bitmap from a caller-owned pixel buffer: WIDTH x HEIGHT pixels,
@@ -579,14 +583,14 @@ at_bitmap *at_bitmap_copy(const at_bitmap *src);
    Returns NULL if DATA is NULL, PLANES is not 1 or 3, or WIDTH*HEIGHT is 0.
    This saves a client filling the at_bitmap members by hand, so its code need
    not depend on the struct layout (issue #566). */
-at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, unsigned int planes,
+at_bitmap *at_bitmap_new_from_data(unsigned int width, unsigned int height, unsigned int planes,
                                    const unsigned char *data);
 
 /* We have to export functions that supports internal datum
    access. Such functions might be useful for
    at_bitmap_new user. */
-unsigned short at_bitmap_get_width(const at_bitmap *bitmap);
-unsigned short at_bitmap_get_height(const at_bitmap *bitmap);
+unsigned int at_bitmap_get_width(const at_bitmap *bitmap);
+unsigned int at_bitmap_get_height(const at_bitmap *bitmap);
 unsigned short at_bitmap_get_planes(const at_bitmap *bitmap);
 void at_bitmap_get_color(const at_bitmap *bitmap, unsigned int row, unsigned int col,
                          at_color *color);
@@ -661,8 +665,7 @@ void at_splines_write(at_spline_writer *writer, FILE *writeto, gchar *file_name,
 
 /* The bounding box of the whole result, in pixels (the traced bitmap's size).
    WIDTH and/or HEIGHT may be NULL when that dimension isn't wanted. */
-void at_splines_get_size(const at_splines_type *splines, unsigned short *width,
-                         unsigned short *height);
+void at_splines_get_size(const at_splines_type *splines, unsigned int *width, unsigned int *height);
 
 /* TRUE for a centreline trace (-centerline / -centerline-method), whose
    outlines are open strokes rather than filled regions. */

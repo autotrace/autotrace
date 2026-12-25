@@ -89,8 +89,9 @@ void binarize_adaptive(at_bitmap *bitmap, unsigned window, gfloat sensitivity,
   if (cancel_requested(cancel))
     return;
 
-  /* 64-bit sums: a full-size image is up to 65535*65535*255 ~= 1.1e15,
-     well past 32 bits. */
+  /* 64-bit sums: a full-size image is up to 16777216*16777216*255 ~= 7.2e16
+     (issue #558 lifted the dimension cap to 2^24), well past 32 bits and still
+     far inside guint64. */
   sat = g_new0(guint64, (gsize)(width + 1) * (height + 1));
 
 #define SAT(r, c) sat[(gsize)(r) * (width + 1) + (c)]

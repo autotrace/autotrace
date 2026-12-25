@@ -265,18 +265,26 @@ at_bitmap *at_bitmap_read(at_bitmap_reader *reader, gchar *filename, at_input_op
   return bitmap;
 }
 
-at_bitmap *at_bitmap_new(unsigned short width, unsigned short height, unsigned int planes)
+at_bitmap *at_bitmap_new(unsigned int width, unsigned int height, unsigned int planes)
 {
-  at_bitmap *bitmap = g_new(at_bitmap, 1);
+  at_bitmap *bitmap;
+
+  /* Honour the documented NULL-on-rejection contract: at_bitmap_init() would
+     return an empty (NULL-data) bitmap for oversized dimensions, but a caller
+     that only checks the returned pointer would then write through a NULL
+     bitmap->bitmap (issue #558). */
+  if (!at_bitmap_dimensions_ok(width, height, planes))
+    return NULL;
+  bitmap = g_new(at_bitmap, 1);
   *bitmap = at_bitmap_init(NULL, width, height, planes);
   return bitmap;
 }
 
-at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, unsigned int planes,
+at_bitmap *at_bitmap_new_from_data(unsigned int width, unsigned int height, unsigned int planes,
                                    const unsigned char *data)
 {
   at_bitmap *bitmap;
-  gsize size = (gsize)width * height * planes;
+  gsize size;
 
   g_return_val_if_fail(data != NULL, NULL);
   /* Only the plane counts the tracer handles: quantize() (src/median.c) and
@@ -284,6 +292,11 @@ at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, 
      anything but 1 (grey) or 3 (RGB) with a fatal error.  Fail here, at the
      call the client controls, rather than deep inside the trace. */
   g_return_val_if_fail(planes == 1 || planes == 3, NULL);
+  /* Reject oversized dimensions -- coordinates must stay exact as 32-bit
+     floats, and width*height*planes must fit gsize -- before computing the
+     size (issue #558). */
+  g_return_val_if_fail(at_bitmap_dimensions_ok(width, height, planes), NULL);
+  size = (gsize)width * height * planes;
   if (size == 0)
     return NULL;
 
@@ -297,7 +310,7 @@ at_bitmap *at_bitmap_new_from_data(unsigned short width, unsigned short height, 
 at_bitmap *at_bitmap_copy(const at_bitmap *src)
 {
   at_bitmap *dist;
-  unsigned short width, height, planes;
+  unsigned int width, height, planes;
 
   width = at_bitmap_get_width(src);
   height = at_bitmap_get_height(src);
@@ -308,11 +321,35 @@ at_bitmap *at_bitmap_copy(const at_bitmap *src)
   return dist;
 }
 
-at_bitmap at_bitmap_init(unsigned char *area, unsigned short width, unsigned short height,
+gboolean at_bitmap_dimensions_ok(unsigned int width, unsigned int height, unsigned int planes)
+{
+  if (width > AT_MAX_IMAGE_DIMENSION || height > AT_MAX_IMAGE_DIMENSION)
+    return FALSE;
+  /* width * height * planes <= G_MAXSIZE, tested without overflowing the
+     product (the whole point is that it may overflow on a 32-bit build). */
+  if (planes != 0 && height != 0 && (gsize)width > G_MAXSIZE / planes / height)
+    return FALSE;
+  return TRUE;
+}
+
+at_bitmap at_bitmap_init(unsigned char *area, unsigned int width, unsigned int height,
                          unsigned int planes)
 {
   at_bitmap bitmap;
-  gsize size = (gsize)width * height * planes;
+  gsize size;
+
+  /* Reject dimensions whose byte size would overflow gsize before computing
+     it (issue #558).  The readers and at_bitmap_new() reject these at the
+     point they can report an error; guard the shared allocator too, so a bad
+     size can never reach g_new0() and under-allocate. */
+  if (!at_bitmap_dimensions_ok(width, height, planes)) {
+    bitmap.bitmap = NULL;
+    bitmap.width = 0;
+    bitmap.height = 0;
+    bitmap.np = 0;
+    return bitmap;
+  }
+  size = (gsize)width * height * planes;
 
   if (area)
     bitmap.bitmap = area;
@@ -337,12 +374,12 @@ void at_bitmap_free(at_bitmap *bitmap)
   g_free(bitmap);
 }
 
-unsigned short at_bitmap_get_width(const at_bitmap *bitmap)
+unsigned int at_bitmap_get_width(const at_bitmap *bitmap)
 {
   return bitmap->width;
 }
 
-unsigned short at_bitmap_get_height(const at_bitmap *bitmap)
+unsigned int at_bitmap_get_height(const at_bitmap *bitmap)
 {
   return bitmap->height;
 }
@@ -423,14 +460,14 @@ static void rest_progress(gfloat percentage, gpointer data)
 static unsigned int count_colours_capped(const at_bitmap *bitmap, unsigned int cap,
                                          cancel_hook *cancel)
 {
-  unsigned short width = at_bitmap_get_width(bitmap);
-  unsigned short height = at_bitmap_get_height(bitmap);
+  unsigned int width = at_bitmap_get_width(bitmap);
+  unsigned int height = at_bitmap_get_height(bitmap);
   GHashTable *seen = g_hash_table_new(g_direct_hash, g_direct_equal);
   unsigned int n = 0;
   size_t steps = 0;
 
-  for (unsigned short row = 0; row < height && n <= cap; row++) {
-    for (unsigned short col = 0; col < width; col++) {
+  for (unsigned int row = 0; row < height && n <= cap; row++) {
+    for (unsigned int col = 0; col < width; col++) {
       at_color c;
       guint key;
 
@@ -745,7 +782,7 @@ cleanup_dist:
 /* An RGB copy of the one-plane BITMAP.  */
 static at_bitmap *rgb_copy(const at_bitmap *bitmap, cancel_hook *cancel)
 {
-  unsigned short width = at_bitmap_get_width(bitmap), height = at_bitmap_get_height(bitmap);
+  unsigned int width = at_bitmap_get_width(bitmap), height = at_bitmap_get_height(bitmap);
   gsize n = (gsize)width * height, i;
   at_bitmap *rgb;
 
@@ -997,8 +1034,7 @@ static const at_spline_list_type *at_output_at(const at_splines_type *splines, u
   return &splines->data[outline];
 }
 
-void at_splines_get_size(const at_splines_type *splines, unsigned short *width,
-                         unsigned short *height)
+void at_splines_get_size(const at_splines_type *splines, unsigned int *width, unsigned int *height)
 {
   g_return_if_fail(splines != NULL);
   if (width)

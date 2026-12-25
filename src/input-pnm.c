@@ -17,6 +17,7 @@
 #include "input-pnm.h"
 #include "input.h"
 #include "logreport.h"
+#include "private.h"
 #include <ctype.h>
 #include <errno.h>
 #include <glib.h>
@@ -189,10 +190,10 @@ at_bitmap input_pnm_reader(gchar *filename, at_input_opts_type *opts, at_msg_fun
     }
   }
 
-  /* at_bitmap holds the size as unsigned short.  */
-  if (pnminfo->xres > G_MAXUSHORT || pnminfo->yres > G_MAXUSHORT) {
-    at_exception_fatal_code(&excep, AT_ERROR_UNSUPPORTED,
-                            "PNM: %s is too large (the maximum is 65535x65535 pixels)", filename);
+  /* Coordinates run through the fitter as 32-bit floats, and the pixel buffer
+     must fit gsize; reject anything too big (issue #558).  */
+  if (!at_bitmap_dimensions_ok(pnminfo->xres, pnminfo->yres, (pnminfo->np) ? pnminfo->np : 1)) {
+    at_exception_fatal_code(&excep, AT_ERROR_UNSUPPORTED, "PNM: %s is too large", filename);
     goto cleanup;
   }
 
@@ -265,7 +266,7 @@ static void pnm_load_raw(PNMScanner *scan, PNMInfo *info, unsigned char *data,
                          at_exception_type *excep)
 {
   unsigned char *d;
-  unsigned int x, i;
+  unsigned int i;
   unsigned int start, end, scanlines;
   FILE *fd;
 
@@ -277,17 +278,19 @@ static void pnm_load_raw(PNMScanner *scan, PNMInfo *info, unsigned char *data,
   d = data;
 
   for (i = 0; i < scanlines; i++) {
-    if (info->xres * info->np != fread(d, 1, info->xres * info->np, fd)) {
+    gsize rowbytes = (gsize)info->xres * info->np;
+    if (rowbytes != fread(d, 1, rowbytes, fd)) {
       at_exception_fatal_code(excep, AT_ERROR_FORMAT, "PNM: premature end of file");
       return;
     }
 
     if (info->maxval != 255) { /* Normalize if needed */
-      for (x = 0; x < info->xres * info->np; x++)
-        d[x] = (unsigned char)(255.0 * (double)(d[x]) / (double)(info->maxval));
+      gsize k;
+      for (k = 0; k < rowbytes; k++)
+        d[k] = (unsigned char)(255.0 * (double)(d[k]) / (double)(info->maxval));
     }
 
-    d += info->xres * info->np;
+    d += rowbytes;
   }
 }
 

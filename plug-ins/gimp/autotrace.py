@@ -93,12 +93,12 @@ def trace(procedure, run_mode, image, drawables, config, data):
         width = layer.get_width()
         height = layer.get_height()
 
-        # The tracing engine stores dimensions as unsigned short, so it cannot
-        # take an image wider or taller than 65535 px.  Report that clearly
-        # rather than letting the bitmap constructor fail with "returned NULL".
-        if width > 65535 or height > 65535:
+        # The tracing engine stores coordinates as 32-bit floats, so it caps
+        # each dimension at 2**24 px (issue #558).  Report that clearly rather
+        # than letting the bitmap constructor fail with "returned NULL".
+        if width > 16777216 or height > 16777216:
             scratch.delete()
-            raise ValueError(_("AutoTrace cannot trace an image larger than 65535 pixels "
+            raise ValueError(_("AutoTrace cannot trace an image larger than 16777216 pixels "
                                "in either dimension; this one is %d\u00d7%d.") % (width, height))
 
         # Read the composited pixels straight out of GEGL as packed R'G'B' u8.
