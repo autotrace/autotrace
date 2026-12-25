@@ -76,6 +76,11 @@ autotrace \- converts bitmap image data into vector graphics
 .RB [ \-tangent-surround
 .IR " int" ]
 .RB [ \-version ]
+.RB [ \-watershed ]
+.RB [ \-watershed-detail
+.IR " int" ]
+.RB [ \-watershed-min-area
+.IR " int" ]
 .RB [ \-width-factor
 .IR " real" ]
 .I inputfile
@@ -438,6 +443,34 @@ when computing the tangent at that point (default: 3).
 .TP
 .B \-version
 Print the version number of the program and exit.
+.TP
+.B \-watershed
+Form colour regions with an edge-aware hierarchical watershed
+(a minimum-spanning-forest watershed on the pixel graph, after Najman,
+Cousty and Perret) instead of median-cut colour quantisation.  Regions
+follow object boundaries rather than flat colour bins, which gives sharper,
+more natural regions on photographs and complex art.  This replaces
+.BR \-color-count ;
+.B \-watershed-detail
+sets how many regions and
+.B \-watershed-min-area
+removes specks.  Default is off.
+.TP
+.BI \-watershed-detail " int"
+How finely
+.B \-watershed
+cuts the region hierarchy.  The target number of regions is
+2^(detail/25.5), so every 25 or so roughly doubles it and 0 collapses the
+image to a single region.  Has no effect without
+.BR \-watershed .
+Default is 128.
+.TP
+.BI \-watershed-min-area " int"
+With
+.BR \-watershed ,
+absorb any region smaller than this many pixels into its most
+colour-similar neighbour, to remove specks.  0 or 1 keeps every region.
+Default is 16.
 .TP
 .BI \-width-factor " real"
 Weight factor for fitting the linewidth.

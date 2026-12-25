@@ -436,6 +436,17 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
     an optional unit: px (the default), pt, pc, mm, cm, in or %%.  The\n\
     drawing is scaled through a viewBox; other output formats ignore it.\n\
     For example, -W 10.5cm.\n\n\
+-watershed: form colour regions with an edge-aware hierarchical watershed\n\
+    instead of median-cut colour quantisation.  Regions follow object\n\
+    boundaries rather than flat colour bins, which suits photographs and\n\
+    complex art.  Replaces -color-count.  Default is off.\n\n\
+-watershed-detail <unsigned>: how finely -watershed cuts the region\n\
+    hierarchy; the target region count is 2^(detail/25.5), so every 25 or so\n\
+    roughly doubles it and 0 collapses the image to one region.  No effect\n\
+    without -watershed.  Default 128.\n\n\
+-watershed-min-area <unsigned>: with -watershed, absorb any region smaller\n\
+    than this many pixels into its most colour-similar neighbour, to remove\n\
+    specks.  0 or 1 keeps every region.  Default 16.\n\n\
 -width-weight-factor <real>: weight factor for fitting the linewidth.\n\n\
 "
 
@@ -553,6 +564,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"tangent-surround", 1, 0, 0},
                                   {"version", 0, (int *)&printed_version, 1},
                                   {"W", 1, 0, 0},
+                                  {"watershed", 0, 0, 0},
+                                  {"watershed-detail", 1, 0, 0},
+                                  {"watershed-min-area", 1, 0, 0},
                                   {"width-weight-factor", 1, 0, 0},
                                   {0, 0, 0, 0}};
 
@@ -810,6 +824,15 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("version"))
       printf(_("AutoTrace version %s.\n"), at_version(FALSE));
+
+    else if (ARGUMENT_IS("watershed"))
+      fitting_opts->watershed = TRUE;
+
+    else if (ARGUMENT_IS("watershed-detail"))
+      fitting_opts->watershed_detail = atou(optarg);
+
+    else if (ARGUMENT_IS("watershed-min-area"))
+      fitting_opts->watershed_min_area = atou(optarg);
 
     else if (ARGUMENT_IS("width-weight-factor"))
       fitting_opts->width_weight_factor = parse_real(optarg);
