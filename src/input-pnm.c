@@ -372,7 +372,9 @@ static void pnmscanner_gettoken(PNMScanner *s, unsigned char *buf, unsigned int 
   unsigned int ctr = 0;
 
   pnmscanner_eatwhitespace(s);
-  while (!(s->eof) && !isspace(s->cur) && (s->cur != '#') && (ctr < bufsize)) {
+  /* Leave room for the terminator: stop at ctr == bufsize - 1 so buf[ctr] below
+     is the last valid byte, never buf[bufsize] (one past a BUFLEN buffer).  */
+  while (!(s->eof) && !isspace(s->cur) && (s->cur != '#') && (ctr + 1 < bufsize)) {
     buf[ctr++] = s->cur;
     pnmscanner_getchar(s);
   }
