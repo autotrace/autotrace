@@ -1,0 +1,70 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -watershed (issue #582) snaps its region boundaries onto the colour midline
+# of an antialiasing ramp and reabsorbs the debris that leaves (issue #588).
+# Without the snap, the minimum-spanning-forest cut routes the boundary through
+# whichever crack of the ramp has the largest edge weight, so on a noisy soft
+# edge it meanders with the noise and the fitted boundary waves -- many more
+# segments than the same edge needs.  Median-cut quantisation (-color-count)
+# already lands on the midline, so the snap's job is to make -watershed match
+# it on such an edge.
+#
+#   ramp.png: two flat colours split by a soft (blurred), noisy diagonal edge --
+#     the case that meanders without the snap.
+#       magick -size 120x120 xc:'#1e3cc8' -fill '#c81e1e' \
+#         -draw 'polygon 0,120 120,120 120,0' -blur 0x2 -seed 7 \
+#         -attenuate 0.18 +noise Gaussian -colorspace sRGB -strip ramp.png
+#
+# Property checks, robust to fitter and rasteriser differences: the snap leaves
+# exactly the two regions (no debris), and makes the watershed boundary no more
+# complex than the median-cut boundary of the very same edge -- which it is far
+# from without the snap.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+# Count boundary segments (SVG cubic 'C' and line 'L' commands) and paths.
+segs() { grep -oE '[CL]' "$1" 2>/dev/null | grep -c .; }
+paths() { n=`grep -c '<path' "$1" 2>/dev/null`; echo "${n:-0}"; }
+
+# Two regions, finest cut that still separates them (detail 26 ~ 2 regions),
+# no speck absorption, so the boundary geometry is what is measured.
+autotrace -watershed -watershed-detail 26 -watershed-min-area 1 \
+    -output-format svg "$DIR/ramp.png" > "$DIR/ws.svg" 2>/dev/null
+rc=$?
+autotrace -color-count 2 -output-format svg "$DIR/ramp.png" > "$DIR/q.svg" 2>/dev/null
+
+if [ $rc -ne 0 ] || [ "`paths "$DIR/ws.svg"`" -lt 1 ]; then
+    rm -f "$DIR/ws.svg" "$DIR/q.svg"
+    fail "watershed trace failed (exit $rc) or produced no paths"
+fi
+
+pw=`paths "$DIR/ws.svg"`
+sw=`segs "$DIR/ws.svg"`
+sq=`segs "$DIR/q.svg"`
+rm -f "$DIR/ws.svg" "$DIR/q.svg"
+
+# 1. The snap and its fragment reabsorption leave exactly the two regions:
+#    a snap can pinch off chips, and they must be folded back, not left as
+#    extra micro-paths.
+if [ "$pw" -ne 2 ]; then
+    fail "watershed left $pw regions on a two-colour edge, expected 2 (snap debris?)"
+fi
+
+# 2. The median-cut reference must have some boundary to compare against.
+if [ "$sq" -lt 1 ]; then
+    fail "median-cut reference produced no boundary segments"
+fi
+
+# 3. The snapped watershed boundary is no more complex than the median-cut
+#    boundary of the same edge (within a factor of two).  Without the snap this
+#    edge meanders to roughly twice as many segments and the check fails.
+if [ "$sw" -gt $((2 * sq)) ]; then
+    fail "watershed boundary meanders: $sw segments vs median-cut $sq (snap not applied?)"
+fi
+ok
