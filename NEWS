@@ -1,3 +1,14 @@
+What's new in AutoTrace 0.31.15?
+This is a security-fix release.  It is API and ABI compatible with 0.31.13
+and 0.31.14 (libautotrace.so.3).
+
+- Fix an off-by-one stack-buffer overflow in the native PNM reader
+  (pnmscanner_gettoken in src/input-pnm.c).  Reading a PNM/PBM/PGM/PPM file
+  whose token is 512 or more characters long wrote one NUL byte past a
+  512-byte stack buffer, in both the header scan and the ASCII pixel path.
+  Reported privately and fixed as GHSA-fhjh-6fh9-6ffq.
+
+
 What's new in AutoTrace 0.31.14?
 This release is API and ABI compatible with 0.31.13 (libautotrace.so.3).
 It fixes two memory-safety vulnerabilities in the native image readers,
