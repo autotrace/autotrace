@@ -189,9 +189,9 @@ package version. Everything else derives from it: `AUTOTRACE_VERSION` in
   `libautotrace.so.4` (see [Libtool version-info](#libtool-version-info)).
   After it, an **API- and ABI-compatible** release bumps the last number,
   for example 0.40.0 to 0.40.1.
-- The 0.31 line ended with 0.31.13 (`libautotrace.so.3`). It only gets
-  another release for a serious (high or critical) vulnerability; see
-  [Security fixes for 0.31](#security-fixes-for-031).
+- The `0.31.x`, `0.40.x` and `0.50.x` lines are maintained for security
+  fixes (`libautotrace.so.3`, `.so.4`, `.so.5`); see
+  [Security fixes for the maintained lines](#security-fixes-for-the-maintained-lines).
 - Each further interface change (see below) needs a new minor version and a
   new libtool `CURRENT`. That decision belongs to the maintainer. Propose
   it, never pick it yourself.
@@ -200,21 +200,25 @@ package version. Everything else derives from it: `AUTOTRACE_VERSION` in
   are older than 0.31.x and have nothing to do with the real 0.40.0. There
   is no `0.40.0` tag yet, so the name is free.
 
-### Security fixes for 0.31
+### Security fixes for the maintained lines
 
-There is no `0.31.x` branch until one is needed. If a vulnerability of high
-or critical severity also affects 0.31.13 (see
-[SECURITY.md](SECURITY.md#supported-versions)):
+`0.31.x`, `0.40.x` and `0.50.x` are maintained for security fixes (see
+[SECURITY.md](SECURITY.md#supported-versions)). A high- or critical-severity
+flaw is backported to every affected line; a lower-severity fix is backported
+at the maintainer's discretion — for example GHSA-fhjh-6fh9-6ffq (medium)
+shipped to all three as 0.31.15, 0.40.2 and 0.50.1.
 
-1. The maintainer creates the `0.31.x` branch from the `0.31.13` tag.
-2. The fix lands on master as usual, through the advisory's private fork
+1. The fix lands on master as usual, through the advisory's private fork
    (see [SECURITY.md](SECURITY.md)).
-3. It is cherry-picked onto `0.31.x` with `git cherry-pick -x`, adapted if
-   it doesn't apply. Nothing else goes on that branch: no features, and no
-   bug fixes that aren't security fixes.
-4. The release (0.31.14 and so on) follows the usual release pull request
-   against `0.31.x`, with only `REVISION` bumped, so it stays
-   `libautotrace.so.3`.
+2. It is cherry-picked onto each affected line's branch with
+   `git cherry-pick -x`, adapted if it doesn't apply. Nothing else goes on
+   those branches: no features, and no bug fixes that aren't security fixes.
+3. Each release follows the usual release pull request against its branch,
+   with only `REVISION` bumped, so the soname is unchanged
+   (`libautotrace.so.3`, `.so.4` or `.so.5`).
+
+If a line's branch does not exist yet when a fix needs it, the maintainer
+creates it from that line's latest release tag first.
 
 ### What counts as an interface
 
