@@ -1,0 +1,70 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -deblock (issue #437) smooths away the 8x8 block-edge artefacts of a
+# block-coded image (a JPEG, or a copy of one) before tracing.  A JPEG rounds
+# each 8x8 block's brightness in coarse steps, so a slowly shaded area gets a
+# small step at every block edge; median-cut quantisation then flips whole
+# blocks between colours at those edges and the trace follows the block grid as
+# a staircase.  -deblock spreads each small block-edge step over the eight
+# pixels around it, turning the staircase into a smooth boundary, while leaving
+# large steps (real edges) and images with no block grid alone.
+#
+#   blocky.png: a dark ground brightening across, with each 8x8 block nudged by
+#     up to +/-2.5 levels -- the block staircase the pass is meant to remove.
+#   smooth.png: the same gradient with no block structure -- no grid to find,
+#     so the pass must leave the trace untouched.
+#
+#     (both generated offline; see tests/other-deblock in the repository)
+#
+# Property checks, robust to fitter and rasteriser differences: on the blocky
+# image -deblock cuts the number of boundary segments (the staircase collapses
+# into smooth curves), and on the smooth image it changes nothing at all.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+# Count boundary segments (SVG cubic 'C' and line 'L' commands) and paths.
+segs() { grep -oE '[CL]' "$1" 2>/dev/null | grep -c .; }
+paths() { n=`grep -c '<path' "$1" 2>/dev/null`; echo "${n:-0}"; }
+
+# 1. The blocky staircase: trace with and without the pass.
+autotrace -color-count 6 -output-format svg "$DIR/blocky.png" > "$DIR/no.svg" 2>/dev/null
+rc=$?
+autotrace -color-count 6 -deblock -output-format svg "$DIR/blocky.png" > "$DIR/db.svg" 2>/dev/null
+rc2=$?
+
+if [ $rc -ne 0 ] || [ $rc2 -ne 0 ] || [ "`paths "$DIR/db.svg"`" -lt 1 ]; then
+    rm -f "$DIR/no.svg" "$DIR/db.svg"
+    fail "deblock trace failed (exit $rc/$rc2) or produced no paths"
+fi
+
+sn=`segs "$DIR/no.svg"`
+sd=`segs "$DIR/db.svg"`
+rm -f "$DIR/no.svg" "$DIR/db.svg"
+
+if [ "$sn" -lt 1 ]; then
+    fail "reference trace produced no boundary segments"
+fi
+
+# The staircase genuinely has more segments than the smoothed boundary, so the
+# deblocked trace must be strictly simpler.  Without the pass they are equal.
+if [ "$sd" -ge "$sn" ]; then
+    fail "deblock did not simplify the staircase: $sd segments vs $sn (pass not applied?)"
+fi
+
+# 2. No block grid, no change: the pass must be a byte-exact no-op, so a client
+#    that leaves -deblock on always never pays for it on non-JPEG input.
+autotrace -color-count 6 -output-format svg "$DIR/smooth.png" > "$DIR/s_no.svg" 2>/dev/null
+autotrace -color-count 6 -deblock -output-format svg "$DIR/smooth.png" > "$DIR/s_db.svg" 2>/dev/null
+if ! cmp -s "$DIR/s_no.svg" "$DIR/s_db.svg"; then
+    rm -f "$DIR/s_no.svg" "$DIR/s_db.svg"
+    fail "deblock changed the trace of an image with no block grid"
+fi
+rm -f "$DIR/s_no.svg" "$DIR/s_db.svg"
+
+ok

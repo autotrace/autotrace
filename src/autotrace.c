@@ -32,6 +32,7 @@
 #include "quantize.h"
 #include "watershed.h"
 #include "binarize.h"
+#include "deblock.h"
 #include "palette.h"
 #include "thin-image.h"
 #include "centerline-cat.h"
@@ -549,6 +550,23 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      outlines only; a centreline runs through pixel centres.  */
   if (opts->subpixel_edges && !opts->centerline)
     subpixel_cov = subpixel_coverage(bitmap);
+
+  /* Remove JPEG 8x8 block-edge artefacts before any later pass (smoothing,
+     colour reduction, the outline finders) can mistake the block grid for
+     structure and trace a slow gradient as a staircase (issue #437).  The
+     strength follows how many colours the trace will keep.  A no-op on an
+     image with no block grid. */
+  if (opts->deblock) {
+    deblock_mode mode = opts->adaptive_threshold ? DEBLOCK_BLACK_AND_WHITE
+                                                 : (opts->color_count > 0 && opts->color_count <= 16
+                                                        ? DEBLOCK_FEW_COLORS
+                                                        : DEBLOCK_MANY_COLORS);
+    deblock_bitmap(bitmap, mode, &cancel);
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
+  }
 
   /* Edge-preserving smoothing first, so that colour reduction sees fewer,
      cleaner regions in a noisy photograph (issue #441).  */

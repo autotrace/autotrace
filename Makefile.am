@@ -132,6 +132,8 @@ libautotrace_la_SOURCES =\
 		src/smooth.h \
 		src/binarize.c \
 		src/binarize.h \
+		src/deblock.c \
+		src/deblock.h \
 		src/oklab.c \
 		src/oklab.h \
 		src/palette.c \
