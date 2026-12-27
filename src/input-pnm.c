@@ -221,7 +221,7 @@ static void pnm_load_ascii(PNMScanner *scan, PNMInfo *info, unsigned char *data,
   int i, b;
   int start, end, scanlines;
   int np;
-  char buf[BUFLEN];
+  char buf[BUFLEN] = {0};
 
   np = (info->np) ? (info->np) : 1;
 
