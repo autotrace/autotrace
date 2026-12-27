@@ -371,6 +371,15 @@ struct _at_fitting_opts_type {
      "smaller than this many pixels into its most colour-similar neighbour, "                      \
      "to remove specks.  0 or 1 keeps every region.  Default: 16.")
   unsigned watershed_min_area;
+
+#define at_doc__deblock                                                                            \
+  N_("deblock: smooth away the 8x8 block-edge artefacts of a JPEG (or a copy "                     \
+     "of one) before tracing, so a slowly shaded area does not trace as a "                        \
+     "staircase along the block grid.  The grid's phase is found from the "                        \
+     "image, so a cropped JPEG, whose blocks no longer start at the corner, "                      \
+     "works too; large steps, which are real edges, are kept, and an image "                       \
+     "with no block grid is left unchanged.  Default: off.")
+  gboolean deblock;
 };
 
 struct _at_input_opts_type {

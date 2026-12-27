@@ -339,6 +339,12 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -corner-threshold <angle-in-degrees>: if a pixel, its predecessor(s),\n\
     and its successor(s) meet at an angle smaller than this, it's a\n\
     corner; default is 100.\n\n\
+-deblock: smooth away the 8x8 block-edge artefacts of a JPEG (or a copy of\n\
+    one saved in another format) before tracing, so a slowly shaded area\n\
+    does not trace as a staircase along the block grid.  The grid's phase is\n\
+    found from the image, so a cropped JPEG works too; large steps, which are\n\
+    real edges, are kept, and an image with no block grid is left unchanged.\n\
+    Default doesn't.\n\n\
 -despeckle-level <unsigned>: 0..20; default is 0: no despeckling.\n\
     Merge regions smaller than 2^(level-1) pixels into their most\n\
     similar neighbour, if its colour is close enough.\n\n\
@@ -527,6 +533,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"corner-always-threshold", 1, 0, 0},
                                   {"corner-surround", 1, 0, 0},
                                   {"corner-threshold", 1, 0, 0},
+                                  {"deblock", 0, 0, 0},
                                   {"debug-bitmap", 0, (int *)&dumping_bitmap, 1},
                                   {"despeckle-level", 1, 0, 0},
                                   {"despeckle-tightness", 1, 0, 0},
@@ -667,6 +674,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("corner-threshold"))
       fitting_opts->corner_threshold = parse_real(optarg);
+
+    else if (ARGUMENT_IS("deblock"))
+      fitting_opts->deblock = TRUE;
 
     else if (ARGUMENT_IS("despeckle-level"))
       fitting_opts->despeckle_level = atou(optarg);
