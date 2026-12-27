@@ -491,12 +491,13 @@ static void set_palette_from_file(at_fitting_opts_type *opts, const char *path)
   if (!g_file_get_contents(path, &contents, NULL, &error))
     FATAL("%s", error->message);
   /* Blank out #-comments so only colours reach set_palette_from_list().  */
-  for (p = contents; *p != '\0'; p++) {
+  p = contents;
+  while (*p != '\0') {
     if (*p == '#')
       while (*p != '\0' && *p != '\n')
         *p++ = ' ';
-    if (*p == '\0')
-      break;
+    else
+      p++;
   }
   set_palette_from_list(opts, contents);
   g_free(contents);
