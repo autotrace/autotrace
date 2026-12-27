@@ -43,14 +43,16 @@ Please include:
 
 ## Supported versions
 
-Every fix goes into the next release from master, which is 0.40.0 at the
-time of writing.
+Every fix goes into the next release cut from master.
 
-The 0.31 line ended with 0.31.13. A serious vulnerability (high or critical
-severity) that also affects 0.31.13 gets a 0.31 release too. Its fix is
-cherry-picked onto a `0.31.x` branch, created from the `0.31.13` tag when it
-is first needed. That branch gets security fixes only. Fixes of lower
-severity are only in the next release from master.
+The released lines are maintained for security fixes as well: `0.50.x`
+(`libautotrace.so.5`), `0.40.x` (`libautotrace.so.4`) and `0.31.x`
+(`libautotrace.so.3`). A fix that affects one of them is cherry-picked onto
+its branch and shipped as a point release — for example GHSA-fhjh-6fh9-6ffq
+went out as 0.31.15, 0.40.2 and 0.50.1. A high- or critical-severity flaw is
+backported to every affected maintained line; a lower-severity fix is
+backported at the maintainer's discretion. These branches carry security
+fixes only: no features and no unrelated bug fixes.
 
 ## Scope
 
