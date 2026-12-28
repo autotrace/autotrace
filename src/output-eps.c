@@ -119,26 +119,41 @@ static int output_eps_header(FILE *ps_file, gchar *name, int llx, int lly, int u
   return 0;
 }
 
-/* Paint a gradient-filled outline: build its path, clip to it, then paint the
+/* Paint a gradient-filled region that starts at outline START: build one path
+   from its outer contour and every hole that follows (the consecutive outlines
+   sharing its colour and gradient), clip to the lot so the holes subtract (the
+   nonzero winding `clip' excludes an oppositely wound hole), then paint the
    axial shading inside it with the LanguageLevel 3 `shfill' operator (#440).  */
-static void out_eps_gradient(FILE *ps_file, spline_list_type list)
+static void out_eps_gradient(FILE *ps_file, spline_list_array_type shape, unsigned start)
 {
-  spline_type first = SPLINE_LIST_ELT(list, 0);
-  unsigned this_spline;
-  GString *dict = at_gradient_shading_dict(list.gradient);
+  spline_list_type lead = SPLINE_LIST_ARRAY_ELT(shape, start);
+  GString *dict = at_gradient_shading_dict(lead.gradient);
+  unsigned i;
 
   OUT_LINE("gsave");
-  OUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
-  for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
-    spline_type s = SPLINE_LIST_ELT(list, this_spline);
+  for (i = start; i < SPLINE_LIST_ARRAY_LENGTH(shape); i++) {
+    spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, i);
+    spline_type first;
+    unsigned this_spline;
 
-    if (SPLINE_DEGREE(s) == LINEARTYPE)
-      OUT_COMMAND2(END_POINT(s).x, END_POINT(s).y, "l");
-    else
-      OUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
-                   END_POINT(s).y, "c");
+    if (i > start &&
+        (list.gradient == NULL || list.open || !at_color_equal(&list.color, &lead.color) ||
+         !at_gradient_equal(list.gradient, lead.gradient)))
+      break;
+    first = SPLINE_LIST_ELT(list, 0);
+    OUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
+    for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
+      spline_type s = SPLINE_LIST_ELT(list, this_spline);
+
+      if (SPLINE_DEGREE(s) == LINEARTYPE)
+        OUT_COMMAND2(END_POINT(s).x, END_POINT(s).y, "l");
+      else
+        OUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
+                     END_POINT(s).y, "c");
+    }
+    OUT_LINE("closepath");
   }
-  OUT_LINE("closepath clip");
+  OUT_LINE("clip");
   OUT("%s shfill\n", dict->str);
   OUT_LINE("grestore");
   g_string_free(dict, TRUE);
@@ -152,8 +167,9 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
   unsigned this_list;
   spline_list_type list;
   /* Whether a flat-colour compound path has been opened (*u) and still needs
-     its closing *U.  */
+     its closing *U, and whether that group is stroked rather than filled.  */
   gboolean any_flat = FALSE;
+  gboolean last_stroke = FALSE;
 
   at_color last_color = {0, 0, 0};
 
@@ -161,22 +177,32 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
     unsigned this_spline;
     int c, m, y, k;
     spline_type first;
+    /* An open or centerline outline is stroked; a closed one is filled.  */
+    gboolean stroke;
 
     list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
     first = SPLINE_LIST_ELT(list, 0);
+    stroke = shape.centerline || list.open;
 
-    if (list.gradient != NULL) {
-      /* A gradient fill is self-contained (its own gsave ... grestore); close
-         any open flat compound path first.  */
-      if (any_flat) {
-        OUT_LINE("*U");
-        any_flat = FALSE;
+    if (list.gradient != NULL && !stroke) {
+      /* A gradient fill is self-contained (its own gsave ... grestore); the
+         leader of a region paints its whole compound path (outer contour and
+         holes), so close any open flat compound path first, then emit on the
+         leader only and skip the holes it already drew (#440).  */
+      if (at_gradient_fill_leads(&shape, this_list, shape.centerline)) {
+        if (any_flat) {
+          OUT_LINE("*U");
+          any_flat = FALSE;
+        }
+        out_eps_gradient(ps_file, shape, this_list);
       }
-      out_eps_gradient(ps_file, list);
       continue;
     }
 
-    if (!any_flat || !at_color_equal(&list.color, &last_color)) {
+    /* Start a new flat group on a change of colour or of paint mode, so a fill
+       and a stroke never share one compound path (its deferred fill would be
+       stroked).  */
+    if (!any_flat || !at_color_equal(&list.color, &last_color) || stroke != last_stroke) {
       if (any_flat)
         OUT_LINE("*U");
       c = k = 255 - list.color.r;
@@ -191,9 +217,10 @@ static void out_splines(FILE *ps_file, spline_list_array_type shape)
       y -= k;
       /* symbol k is used for CorelDraw 3/4 compatibility */
       OUT("%.3f %.3f %.3f %.3f %s\n", (double)c / 255.0, (double)m / 255.0, (double)y / 255.0,
-          (double)k / 255.0, (shape.centerline || list.open) ? "K" : "k");
+          (double)k / 255.0, stroke ? "K" : "k");
       OUT_LINE("*u");
       last_color = list.color;
+      last_stroke = stroke;
       any_flat = TRUE;
     }
     OUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");

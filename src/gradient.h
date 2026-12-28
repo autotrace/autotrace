@@ -44,14 +44,30 @@ extern gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *av
 /* After tracing, fill every outline in SPLINES whose flat colour equals MARKER
    with its own copy of GRAD (issue #440 region gradients).  A region with a
    hole (a gradient ring or frame) traces as an outer outline and an
-   oppositely-wound hole, both in the marker colour; each gets the gradient.
-   With the background also drawn (no -background-color, or one that differs),
-   the hole shows the background as it should.  When -background-color drops the
-   background, though, the writers paint each gradient outline as its own path
-   rather than one compound path, so the hole is filled by the gradient instead
-   of subtracted; emitting compound gradient paths is left to #440.  */
+   oppositely-wound hole, both in the marker colour; each gets the gradient, and
+   the SVG, PDF and EPS writers emit the outer outline and its holes as one
+   compound gradient path, so the hole subtracts (as it does for a flat colour)
+   whether or not -background-color drops the background.  */
 extern void attach_region_gradient(at_splines_type *splines, const at_color *marker,
                                    const at_gradient *grad);
+
+/* TRUE when gradients A and B are equal in endpoints and stops.  Two NULLs are
+   equal; a NULL and a non-NULL are not.  The writers group only outlines with
+   equal gradients into one compound path, since the public per-outline gradient
+   field lets a caller give two regions the same fallback colour but different
+   gradients.  */
+extern gboolean at_gradient_equal(const at_gradient *a, const at_gradient *b);
+
+/* TRUE when outline I of SHAPE begins a new gradient-filled compound path: it
+   carries a gradient and is a closed fill (CENTERLINE is false and the outline
+   is not open), and it is the first outline or differs from the one before it
+   in colour, in gradient, or in being such a fill.  A region's outer contour
+   and its holes share a colour and a gradient and are consecutive, so they make
+   one compound path and the holes subtract (issue #440).  The writers emit a
+   gradient definition for each leader and continue its path with the following
+   outlines of the same colour and gradient.  */
+extern gboolean at_gradient_fill_leads(const at_splines_type *shape, unsigned i,
+                                       gboolean centerline);
 
 /* Build the axial (linear, type 2) shading dictionary for GRADIENT, in the
    `<< /ShadingType 2 ... >>' syntax that PDF and PostScript share.  The PDF

@@ -12,6 +12,7 @@
 #include "spline.h"
 #include "color.h"
 #include "output-svg.h"
+#include "gradient.h"
 #include "arc.h"
 #include <math.h>
 
@@ -33,9 +34,9 @@ static gfloat stroke_width(spline_list_type list, gfloat width_weight_factor)
   return n ? 2 * sum / n / width_weight_factor : 0;
 }
 
-/* Emit a <defs> entry for every outline that carries a linear gradient
-   (#440), each with an id derived from its index, so that out_splines() can
-   fill the outline with url(#gradN).  The gradient line and the overall
+/* Emit a <defs> entry for every outline that leads a gradient-filled path
+   (#440), with an id derived from its index, so that out_splines() can fill
+   the compound path with url(#gradN).  The gradient line and the overall
    drawing share one coordinate system, flipped in y the same way.  */
 static void out_gradient_defs(FILE *file, spline_list_array_type shape, int height)
 {
@@ -47,7 +48,7 @@ static void out_gradient_defs(FILE *file, spline_list_array_type shape, int heig
     at_gradient *g = list.gradient;
     unsigned s;
 
-    if (g == NULL)
+    if (!at_gradient_fill_leads(&shape, this_list, shape.centerline))
       continue;
     if (!opened) {
       fputs("<defs>\n", file);
@@ -71,29 +72,46 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
   unsigned this_list;
   spline_list_type list;
   at_color last_color = {0, 0, 0};
+  gboolean last_had_gradient = FALSE;
+  gboolean last_stroke = FALSE;
   /* Every stroke gets its own width, and so its own path element.  */
   gboolean widths = shape.centerline && shape.preserve_width;
 
   for (this_list = 0; this_list < SPLINE_LIST_ARRAY_LENGTH(shape); this_list++) {
     unsigned this_spline;
     spline_type first;
+    gboolean has_gradient;
+    /* An open or centerline outline is stroked; a closed one is filled.  A
+       path paints one way, so a change of paint mode starts a new one.  */
+    gboolean stroke;
 
     list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
     first = SPLINE_LIST_ELT(list, 0);
+    stroke = shape.centerline || list.open;
+    has_gradient = list.gradient != NULL && !stroke;
 
     /* With -svg-separate-paths, each stroke too, so that it can be
        selected on its own (#112).  A filled outline stays in the path of
-       its colour, where its holes are.  */
-    if (this_list == 0 || widths || list.gradient != NULL ||
-        (separate && (shape.centerline || list.open)) ||
-        !at_color_equal(&list.color, &last_color)) {
+       its colour, where its holes are; a gradient region's outer contour and
+       holes likewise share one compound path (same colour and gradient, both
+       filled), so the holes subtract instead of painting as shapes (#440).  A
+       flat path also breaks when the paint mode (fill vs stroke) changes or the
+       previous outline was a gradient fill, so the kinds never mix. */
+    if (has_gradient ? at_gradient_fill_leads(&shape, this_list, shape.centerline)
+                     : (this_list == 0 || widths || (separate && stroke) ||
+                        !at_color_equal(&list.color, &last_color) || last_had_gradient ||
+                        stroke != last_stroke)) {
       if (this_list > 0) {
-        if (!(shape.centerline || list.open))
+        /* Close the path we are ending by its own paint mode (last_stroke),
+           not the incoming outline's: a fill is closed with z, a stroke is
+           not, so an outgoing stroke never gets a spurious closing segment. */
+        if (!last_stroke)
           fputs("z", file);
         fputs("\"/>\n", file);
       }
-      if (list.gradient != NULL && !(shape.centerline || list.open))
-        /* A gradient fill names the <defs> entry for this outline (#440).  */
+      if (has_gradient)
+        /* A gradient fill names the <defs> entry this compound path leads
+           (#440); its holes continue the path below.  */
         fprintf(file, "<path style=\"fill:url(#grad%u); stroke:none;", this_list);
       else
         fprintf(file, "<path style=\"%s:#%02x%02x%02x; %s:none;",
@@ -148,6 +166,8 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
        here, not where the path ends.  */
     if (shape.centerline && !list.open)
       fputs("z", file);
+    last_had_gradient = has_gradient;
+    last_stroke = stroke;
   }
   /* With no spline lists the loop never ran and `list` is unset, so guard
      this read the way the other writers do (output-pdf.c, output-eps.c). */

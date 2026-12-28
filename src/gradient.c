@@ -857,6 +857,49 @@ void attach_region_gradient(at_splines_type *splines, const at_color *marker,
   }
 }
 
+/* Bitwise equality of two coordinates, so gradient grouping does not compare
+   floats with ==; a gradient is grouped only with an exact match (a copy, or a
+   caller passing the same values), for which bit equality is what we want.  */
+static gboolean coord_equal(at_real_coord a, at_real_coord b)
+{
+  return memcmp(&a, &b, sizeof a) == 0;
+}
+
+gboolean at_gradient_equal(const at_gradient *a, const at_gradient *b)
+{
+  unsigned s;
+
+  if (a == b)
+    return TRUE;
+  if (a == NULL || b == NULL)
+    return FALSE;
+  if (a->n_stops != b->n_stops || !coord_equal(a->p1, b->p1) || !coord_equal(a->p2, b->p2))
+    return FALSE;
+  for (s = 0; s < a->n_stops; s++) {
+    gfloat oa = a->stops[s].offset, ob = b->stops[s].offset;
+    if (memcmp(&oa, &ob, sizeof oa) != 0 || !at_color_equal(&a->stops[s].color, &b->stops[s].color))
+      return FALSE;
+  }
+  return TRUE;
+}
+
+gboolean at_gradient_fill_leads(const at_splines_type *shape, unsigned i, gboolean centerline)
+{
+  spline_list_type list = SPLINE_LIST_ARRAY_ELT(*shape, i), prev;
+
+  /* Only a closed gradient fill leads such a path; an open or centerline
+     outline is stroked, not gradient-filled.  */
+  if (list.gradient == NULL || centerline || list.open)
+    return FALSE;
+  if (i == 0)
+    return TRUE;
+  prev = SPLINE_LIST_ARRAY_ELT(*shape, i - 1);
+  if (prev.gradient == NULL || prev.open)
+    return TRUE;
+  return !at_color_equal(&prev.color, &list.color) ||
+         !at_gradient_equal(prev.gradient, list.gradient);
+}
+
 /* Append a /FunctionType 2 exponential (linear, N=1) PDF/PostScript function
    that runs from colour A to colour B over its whole domain.  */
 static void append_stop_function(GString *s, at_color a, at_color b)
