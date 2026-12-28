@@ -276,10 +276,11 @@ struct _at_fitting_opts_type {
   gboolean restore_corners;
 
 #define at_doc__gradients                                                                          \
-  N_("gradients: when the whole image is a single linear colour gradient, "                        \
-     "write it as one shape with a gradient fill (SVG, PDF, EPS) rather than a "                   \
-     "stack of flat colour bands; other output formats fall back to a flat "                       \
-     "colour.  default doesn't.")
+  N_("gradients: when the whole image, or a region of it over a flat "                             \
+     "background, is a single linear colour gradient, write it as one shape "                      \
+     "with a gradient fill (SVG, PDF, EPS) rather than a stack of flat colour "                    \
+     "bands; other output formats fall back to a flat colour.  default "                           \
+     "doesn't.")
   gboolean gradients;
 
 #define at_doc__recognize_lines                                                                    \

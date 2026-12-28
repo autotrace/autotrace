@@ -1,0 +1,81 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -gradients also traces a linear gradient confined to a region over a flat
+# background -- a button, or a shaded shape on a canvas -- as one shape with a
+# gradient fill, rather than a stack of flat colour bands, and leaves the
+# background to normal tracing (issue #440, region-level detection).
+#
+# Made with
+#   magick -size 48x24 gradient:navy-gold grad.png
+#   magick -size 96x96 xc:white grad.png -geometry +24+36 -composite \
+#     -alpha off -strip -define png:color-type=2 button.png
+#   magick -size 56x56 gradient:red-blue g.png
+#   magick -size 56x56 xc:black -fill white -draw "circle 27.5,27.5 27.5,2" m.png
+#   magick g.png m.png -alpha off -compose CopyOpacity -composite d.png
+#   magick -size 96x96 xc:white d.png -geometry +20+20 -composite \
+#     -flatten -alpha off -strip -define png:color-type=2 disc.png
+#   magick -size 48x24 gradient:gray20-gray90 s.png
+#   magick -size 96x96 xc:gray50 s.png -geometry +24+36 -composite \
+#     -alpha off -strip -define png:color-type=2 straddle.png
+#
+# button.png has a sharp-edged gradient rectangle; disc.png an antialiased
+# gradient circle (so the plane fit must ignore the blended edge ring and the
+# region is traced with curves); straddle.png a grey gradient that runs through
+# the grey background, which the first-cut detector leaves to normal tracing
+# rather than split across a background-coloured seam.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg -output-file $DIR/out.svg
+}
+paths() {
+    grep -c '<path' $DIR/out.svg
+}
+
+# A gradient region over a flat background becomes a background shape plus one
+# gradient-filled shape, far fewer paths than the stack of flat bands it is
+# without the option.
+for name in button disc; do
+    trace -color-count 32 $DIR/$name.png
+    before=`paths`
+    trace -gradients -color-count 32 $DIR/$name.png
+    if ! grep -q '<linearGradient ' $DIR/out.svg; then
+        fail "$name.png with -gradients: no <linearGradient> in the output"
+    fi
+    if ! grep -q 'fill:url(#grad' $DIR/out.svg; then
+        fail "$name.png with -gradients: no outline is filled from the gradient"
+    fi
+    if [ `paths` -ge "$before" ]; then
+        fail "$name.png with -gradients: $before path(s) not reduced (`paths`)"
+    fi
+done
+
+# The antialiased circle must trace as a curved outline, not a box: its
+# gradient-filled path carries at least one cubic (C) segment.
+trace -gradients -color-count 32 $DIR/disc.png
+if ! grep 'fill:url(#grad' $DIR/out.svg | grep -q 'C'; then
+    fail "disc.png with -gradients: the gradient region is not a curved outline"
+fi
+
+# A gradient that runs through the background colour would be split across a
+# background-coloured seam by the first-cut detector, so it is left to normal
+# tracing: detection must not fire, and must not change the output at all.
+trace -color-count 32 $DIR/straddle.png
+mv $DIR/out.svg $DIR/plain.svg
+trace -gradients -color-count 32 $DIR/straddle.png
+if grep -q '<linearGradient ' $DIR/out.svg; then
+    fail "straddle.png with -gradients: a gradient through the background was not rejected"
+fi
+if ! cmp -s $DIR/plain.svg $DIR/out.svg; then
+    fail "straddle.png traced differently with -gradients"
+fi
+
+rm -f $DIR/out.svg $DIR/plain.svg
+ok
