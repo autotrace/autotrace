@@ -500,7 +500,7 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      (issue #372).  */
   at_splines_type *splines = NULL;
   pixel_outline_list_type pixels;
-  QuantizeObj *myQuant = NULL; /* curently not used */
+  QuantizeObj *myQuant = NULL; /* currently not used */
   at_exception_type exp = at_exception_new(msg_func, msg_data);
   at_distance_map dist_map, *dist = NULL;
   gfloat *subpixel_cov = NULL;
@@ -684,7 +684,7 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
     quantize(bitmap, opts->color_count, opts->background_color, &myQuant,
              opts->color_space == AT_COLOR_SPACE_OKLAB, &cancel, &exp);
     if (myQuant)
-      quantize_object_free(myQuant); /* curently not used */
+      quantize_object_free(myQuant); /* currently not used */
     FATAL_THEN_RETURN();
     if (cancel.cancelled) {
       g_free(subpixel_cov);
