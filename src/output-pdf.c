@@ -144,7 +144,7 @@ static void output_pdf_header(pdf_writer *pdf, int llx, int lly, int urx, int ur
       spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, i);
       GString *dict;
 
-      if (list.gradient == NULL)
+      if (!at_gradient_fill_leads(&shape, i, shape.centerline))
         continue;
       dict = at_gradient_shading_dict(list.gradient);
       OUT("                       /Sh%u %s\n", i, dict->str);
@@ -158,26 +158,41 @@ static void output_pdf_header(pdf_writer *pdf, int llx, int lly, int urx, int ur
   OUT_LINE("endobj");
 }
 
-/* Paint a gradient-filled outline: build its path, clip to it, then paint
-   the axial shading named /ShIDX in the page resources (#440).  */
-static void out_pdf_gradient(GString *stream, spline_list_type list, unsigned idx)
+/* Paint a gradient-filled region that starts at outline START (a path leader):
+   build one clip path from its outer contour and every hole that follows (the
+   consecutive outlines sharing its colour and gradient), clip to the lot by
+   nonzero winding so the holes subtract, then paint the axial shading named
+   /ShSTART in the page resources (#440).  */
+static void out_pdf_gradient(GString *stream, spline_list_array_type shape, unsigned start)
 {
-  spline_type first = SPLINE_LIST_ELT(list, 0);
-  unsigned this_spline;
+  spline_list_type lead = SPLINE_LIST_ARRAY_ELT(shape, start);
+  unsigned i;
 
   SOUT_LINE("q");
-  SOUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
-  for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
-    spline_type s = SPLINE_LIST_ELT(list, this_spline);
+  for (i = start; i < SPLINE_LIST_ARRAY_LENGTH(shape); i++) {
+    spline_list_type list = SPLINE_LIST_ARRAY_ELT(shape, i);
+    spline_type first;
+    unsigned this_spline;
 
-    if (SPLINE_DEGREE(s) == LINEARTYPE)
-      SOUT_COMMAND2(END_POINT(s).x, END_POINT(s).y, "l");
-    else
-      SOUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
-                    END_POINT(s).y, "c");
+    if (i > start &&
+        (list.gradient == NULL || list.open || !at_color_equal(&list.color, &lead.color) ||
+         !at_gradient_equal(list.gradient, lead.gradient)))
+      break;
+    first = SPLINE_LIST_ELT(list, 0);
+    SOUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
+    for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
+      spline_type s = SPLINE_LIST_ELT(list, this_spline);
+
+      if (SPLINE_DEGREE(s) == LINEARTYPE)
+        SOUT_COMMAND2(END_POINT(s).x, END_POINT(s).y, "l");
+      else
+        SOUT_COMMAND6(CONTROL1(s).x, CONTROL1(s).y, CONTROL2(s).x, CONTROL2(s).y, END_POINT(s).x,
+                      END_POINT(s).y, "c");
+    }
+    SOUT_LINE("h");
   }
-  SOUT_LINE("h W n");
-  SOUT("/Sh%u sh\n", idx);
+  SOUT_LINE("W n");
+  SOUT("/Sh%u sh\n", start);
   SOUT_LINE("Q");
 }
 
@@ -230,38 +245,50 @@ static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape, gb
   GString *stream = g_string_new(NULL);
   unsigned this_list;
   spline_list_type list;
-  /* Whether a flat-colour subpath is still open and needs its f/S emitted.  */
+  /* Whether a flat-colour subpath is still open and needs its f/S emitted, and
+     whether that open group is stroked (S) rather than filled (f).  */
   gboolean any_flat = FALSE;
+  gboolean last_stroke = FALSE;
 
   at_color last_color = {0, 0, 0};
 
   for (this_list = 0; this_list < SPLINE_LIST_ARRAY_LENGTH(shape); this_list++) {
     unsigned this_spline;
     spline_type first;
+    /* An open or centerline outline is stroked; a closed one is filled.  */
+    gboolean stroke;
 
     list = SPLINE_LIST_ARRAY_ELT(shape, this_list);
     first = SPLINE_LIST_ELT(list, 0);
+    stroke = shape.centerline || list.open;
 
-    if (list.gradient != NULL) {
-      /* A gradient fill is self-contained (its own q ... Q); close any open
-         flat subpath first so it isn't swept into the gradient's clip.  */
-      if (any_flat) {
-        SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
-        any_flat = FALSE;
+    if (list.gradient != NULL && !stroke) {
+      /* A gradient fill is self-contained (its own q ... Q); the leader of a
+         region paints its whole compound path (outer contour and holes), so
+         close any open flat group first (with its own paint mode), then emit on
+         the leader only and skip the holes it already drew (#440).  */
+      if (at_gradient_fill_leads(&shape, this_list, shape.centerline)) {
+        if (any_flat) {
+          SOUT_LINE(last_stroke ? "S" : "f");
+          any_flat = FALSE;
+        }
+        out_pdf_gradient(stream, shape, this_list);
       }
-      out_pdf_gradient(stream, list, this_list);
       continue;
     }
 
-    if (!any_flat || !at_color_equal(&list.color, &last_color)) {
+    /* Start a new flat group on a change of colour or of paint mode, so a fill
+       and a stroke are never painted by one f/S.  */
+    if (!any_flat || !at_color_equal(&list.color, &last_color) || stroke != last_stroke) {
       if (any_flat) {
-        SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
+        SOUT_LINE(last_stroke ? "S" : "f");
         /* A fill (f) closes each subpath; a stroke (S) does not, so a
            closed centerline closes its own below.  */
       }
       SOUT("%.3f %.3f %.3f %s\n", (double)list.color.r / 255.0, (double)list.color.g / 255.0,
-           (double)list.color.b / 255.0, (shape.centerline || list.open) ? "RG" : "rg");
+           (double)list.color.b / 255.0, stroke ? "RG" : "rg");
       last_color = list.color;
+      last_stroke = stroke;
       any_flat = TRUE;
     }
     SOUT_COMMAND2(START_POINT(first).x, START_POINT(first).y, "m");
@@ -281,7 +308,7 @@ static void output_pdf_content(pdf_writer *pdf, spline_list_array_type shape, gb
       SOUT_LINE("h");
   }
   if (any_flat)
-    SOUT_LINE((shape.centerline || list.open) ? "S" : "f");
+    SOUT_LINE(last_stroke ? "S" : "f");
 
   output_pdf_stream(pdf, stream, compress);
 

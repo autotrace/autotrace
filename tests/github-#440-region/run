@@ -21,12 +21,18 @@
 #   magick -size 48x24 gradient:gray20-gray90 s.png
 #   magick -size 96x96 xc:gray50 s.png -geometry +24+36 -composite \
 #     -alpha off -strip -define png:color-type=2 straddle.png
+#   magick -size 80x40 gradient:navy-gold r.png
+#   magick -size 120x80 xc:white r.png -geometry +20+20 -composite \
+#     -fill white -draw "rectangle 45,35 75,55" -alpha off \
+#     -strip -define png:color-type=2 ring.png
 #
 # button.png has a sharp-edged gradient rectangle; disc.png an antialiased
 # gradient circle (so the plane fit must ignore the blended edge ring and the
 # region is traced with curves); straddle.png a grey gradient that runs through
 # the grey background, which the first-cut detector leaves to normal tracing
-# rather than split across a background-coloured seam.
+# rather than split across a background-coloured seam; ring.png a gradient
+# rectangle with a rectangular hole, which must trace as one compound gradient
+# path so the hole subtracts (issue #440).
 
 . "`dirname "$0"`/../functions"
 
@@ -75,6 +81,23 @@ if grep -q '<linearGradient ' $DIR/out.svg; then
 fi
 if ! cmp -s $DIR/plain.svg $DIR/out.svg; then
     fail "straddle.png traced differently with -gradients"
+fi
+
+# A gradient region with a hole, with -background-color dropping the background,
+# must trace as one compound gradient path -- the outer contour and the
+# oppositely-wound hole in a single <path> -- so the hole subtracts rather than
+# being painted over by a second gradient shape (issue #440).
+trace -gradients -background-color FFFFFF $DIR/ring.png
+if [ `grep -c '<linearGradient ' $DIR/out.svg` -ne 1 ]; then
+    fail "ring.png with -gradients: expected one gradient, got `grep -c '<linearGradient ' $DIR/out.svg`"
+fi
+if [ `grep -c 'fill:url(#grad' $DIR/out.svg` -ne 1 ]; then
+    fail "ring.png with -gradients: the hole is a separate gradient path, not subtracted"
+fi
+# The single gradient path carries two subpaths (two M commands): the outer
+# contour and its hole.
+if [ `grep 'fill:url(#grad' $DIR/out.svg | grep -oE 'M[0-9.-]' | wc -l` -lt 2 ]; then
+    fail "ring.png with -gradients: the gradient path has no hole subpath"
 fi
 
 rm -f $DIR/out.svg $DIR/plain.svg
