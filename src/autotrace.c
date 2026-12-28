@@ -504,6 +504,11 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   at_exception_type exp = at_exception_new(msg_func, msg_data);
   at_distance_map dist_map, *dist = NULL;
   gfloat *subpixel_cov = NULL;
+  /* A partial-image gradient found before colour reduction (#440): the flat
+     marker colour its region was flattened to, and the gradient to attach to
+     that region's outline after fitting.  NULL when none fired.  */
+  at_color region_marker = {0, 0, 0};
+  at_gradient *region_gradient = NULL;
   /* Every pass asks the client through CANCEL, which remembers a TRUE:
      after a pass, the check below must not ask the client again, since it
      may say TRUE only once (issue #407).  The passes that take a callback
@@ -655,12 +660,27 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
         notify_progress(1.0, progress_data);
       return grad_splines;
     }
+    /* Not a whole-image gradient: try a gradient region over a flat
+       background (a button or shaded logo on a canvas, #440).  On success the
+       bitmap is hard-segmented into the marker and the background, so colour
+       reduction below is skipped, and the gradient is attached to the marker
+       region's outline after fitting.  */
+    if (detect_foreground_gradient(bitmap, opts->background_color, &region_marker, &region_gradient,
+                                   &cancel) == FALSE &&
+        cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
+    }
   }
 
   /* A fixed palette (issue #580) has already reduced the image to exactly the
      client's colours; median cut would shift them to histogram-bin centres
      (ff0000 -> ff0101) and defeat the exact match, so skip it then. */
-  if (opts->watershed && !(opts->palette && opts->palette_count)) {
+  if (region_gradient != NULL) {
+    /* The bitmap is already hard-segmented into the gradient region's marker
+       and the background (#440); colour reduction would only shift those two
+       colours (and defeat the marker match below), so skip it.  */
+  } else if (opts->watershed && !(opts->palette && opts->palette_count)) {
     /* An edge-aware hierarchical watershed forms the colour regions instead
        of median cut (issue #582); like quantize() it rewrites the bitmap to
        flat region colours, so the rest of the pipeline is unchanged.  A fixed
@@ -776,6 +796,10 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
   FATAL_THEN_CLEANUP_PIXELS();
   CANCEL_THEN_CLEANUP_PIXELS();
 
+  /* Give the gradient region's outline its gradient fill (#440).  */
+  if (region_gradient != NULL)
+    attach_region_gradient(splines, &region_marker, region_gradient);
+
   if (notify_progress)
     notify_progress(1.0, progress_data);
 
@@ -784,6 +808,10 @@ cleanup_pixels:
 cleanup_dist:
   if (dist)
     free_distance_map(dist);
+  if (region_gradient != NULL) {
+    g_free(region_gradient->stops);
+    g_free(region_gradient);
+  }
   g_free(subpixel_cov);
   return splines;
 #undef CANCELP

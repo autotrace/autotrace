@@ -23,9 +23,12 @@
 
 #include "gradient.h"
 #include "spline.h"
+#include "output.h"
 #include "color.h"
 #include <glib.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* A good linear gradient fits a plane to within this RMS error per channel
    (0..255).  Anything noisier is treated as not a gradient.  */
@@ -37,6 +40,52 @@
 
 /* Cap the number of sampled pixels so a huge image stays cheap to test.  */
 #define GRADIENT_MAX_SAMPLES 60000u
+
+/* Region detection (detect_foreground_gradient): a pixel counts as background
+   when it is within this many levels (0..255, max over channels) of the
+   image's dominant border colour; anything further is foreground.  */
+#define GRADIENT_BG_TOL 16
+
+/* The foreground must be at least this fraction of the image, and the
+   background at least this fraction, or there is no gradient-on-a-canvas worth
+   separating (a near-empty foreground is noise; a near-absent background is
+   the whole-image case, already tried).  */
+#define GRADIENT_MIN_FG_FRACTION 0.01
+#define GRADIENT_MIN_BG_FRACTION 0.05
+
+/* ...and at least this many foreground pixels in absolute terms, so a tiny
+   image cannot qualify on a handful of stray pixels.  */
+#define GRADIENT_MIN_FG_PIXELS 64u
+
+/* A foreground boundary pixel should be a blend of the gradient and the
+   background (an antialiased edge); it may stray this far (0..255, max over
+   channels) from that blend line before it counts as foreign content -- a
+   contrasting frame or outline that flattening would erase.  */
+#define GRADIENT_BLEND_TOL 24.0
+
+/* Reject the region if more than this fraction of its boundary pixels are such
+   foreign content rather than antialiasing blends.  */
+#define GRADIENT_MAX_BOUNDARY_FOREIGN 0.10
+
+/* An interior pixel is foreign content -- something other than the gradient,
+   such as a divider or text drawn over it -- when it lies this far (0..255, max
+   over channels) from the plane's prediction there.  The fit holds the
+   residual under GRADIENT_MAX_RMS, so a true gradient pixel stays far inside
+   this, while a divider (tens to hundreds off) is well outside.  */
+#define GRADIENT_FOREIGN_TOL 48.0
+
+/* Reject once this many interior pixels are foreign.  A clean gradient has
+   essentially none; a structured feature (a one-pixel divider spans a whole
+   dimension of the region) has far more, at any image size, so an absolute
+   count catches a thin feature that a fraction would dilute away.  */
+#define GRADIENT_MAX_INTERIOR_FOREIGN 16u
+
+/* A foreground pixel belongs to the shape's hard-segmented mask when its
+   estimated coverage (see coverage()) reaches this.  0.5 puts the mask edge at
+   the antialiased edge's geometric 50% line, rather than at the looser
+   GRADIENT_BG_TOL distance, which would include barely-covered edge pixels and
+   grow the shape outward by about a pixel.  */
+#define GRADIENT_COVERAGE 0.5
 
 /* Solve the 3x3 system M*out = b, where M is symmetric and given by its
    upper triangle.  Returns FALSE if M is (near) singular.  */
@@ -296,6 +345,516 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
   append_spline_list(splines, list);
 
   return splines;
+}
+
+/* Pack a pixel as 0xRRGGBB (a one-plane grey value stays in the low byte).  */
+static guint32 pack_pixel(const unsigned char *p, unsigned planes)
+{
+  if (planes == 1)
+    return p[0];
+  return ((guint32)p[0] << 16) | ((guint32)p[1] << 8) | p[2];
+}
+
+/* TRUE if pixel P differs from the background colour BG by more than
+   GRADIENT_BG_TOL in some channel (one-plane pixels compare the grey value to
+   BG.r).  */
+static gboolean is_foreground(const unsigned char *p, unsigned planes, at_color bg)
+{
+  int d, m;
+
+  if (planes == 1)
+    return abs((int)p[0] - (int)bg.r) > GRADIENT_BG_TOL;
+
+  m = abs((int)p[0] - (int)bg.r);
+  d = abs((int)p[1] - (int)bg.g);
+  if (d > m)
+    m = d;
+  d = abs((int)p[2] - (int)bg.b);
+  if (d > m)
+    m = d;
+  return m > GRADIENT_BG_TOL;
+}
+
+/* TRUE if (X,Y) is foreground and so are its four edge-neighbours, i.e. it is
+   strictly inside the foreground rather than on its boundary.  The plane fit
+   uses only interior pixels: a region's antialiased edge is a ring of pixels
+   blended with the background, which do not follow the gradient and would
+   otherwise push the fit error over the threshold.  Image-border pixels count
+   as boundary.  */
+static gboolean is_interior_fg(const unsigned char *bits, unsigned width, unsigned height,
+                               unsigned planes, at_color bg, unsigned x, unsigned y)
+{
+  const unsigned char *p;
+
+  if (x == 0 || y == 0 || x + 1 >= width || y + 1 >= height)
+    return FALSE;
+  p = bits + ((gsize)y * width + x) * planes;
+  return is_foreground(p, planes, bg) && is_foreground(p - planes, planes, bg) &&
+         is_foreground(p + planes, planes, bg) &&
+         is_foreground(p - (gsize)width * planes, planes, bg) &&
+         is_foreground(p + (gsize)width * planes, planes, bg);
+}
+
+/* Max-norm distance from colour P to the segment from A to B in colour space,
+   all given as per-channel doubles.  Used to test whether a boundary pixel is
+   a blend of the gradient prediction (A) and the background (B).  */
+static double colour_seg_dist(const double P[3], const double A[3], const double B[3], unsigned nch)
+{
+  double ab2 = 0, apab = 0, t, d = 0;
+  unsigned c;
+
+  for (c = 0; c < nch; c++) {
+    double ab = B[c] - A[c];
+    ab2 += ab * ab;
+    apab += (P[c] - A[c]) * ab;
+  }
+  t = (ab2 > 1e-9) ? apab / ab2 : 0.0;
+  if (t < 0.0)
+    t = 0.0;
+  if (t > 1.0)
+    t = 1.0;
+  for (c = 0; c < nch; c++) {
+    double e = fabs(P[c] - (A[c] + t * (B[c] - A[c])));
+    if (e > d)
+      d = e;
+  }
+  return d;
+}
+
+/* Foreground coverage of an antialiased pixel: how far it sits from the
+   background B towards the fitted foreground colour F, as a fraction, by
+   projecting it onto the segment B->F.  ~1 is solidly the gradient, ~0 is the
+   background, and the 0.5 crossing is the geometric edge of the shape.  The
+   result is not clamped; the caller compares it to 0.5.  Returns 0 where the
+   gradient has no contrast with the background at this point (B == F), which
+   cannot be told apart.  */
+static double coverage(const double P[3], const double F[3], const double B[3], unsigned nch)
+{
+  double bf2 = 0, bpbf = 0;
+  unsigned c;
+
+  for (c = 0; c < nch; c++) {
+    double bf = F[c] - B[c];
+    bf2 += bf * bf;
+    bpbf += (P[c] - B[c]) * bf;
+  }
+  return (bf2 > 1e-9) ? bpbf / bf2 : 0.0;
+}
+
+/* The dominant exact colour on the one-pixel image border, which the region
+   detector takes as the background.  A flat canvas has one colour here; a busy
+   border returns whichever is most common, and the plane fit then rejects the
+   result unless the foreground it implies really is a gradient.  */
+static at_color border_background(const unsigned char *bits, unsigned width, unsigned height,
+                                  unsigned planes)
+{
+  GHashTable *hist = g_hash_table_new(g_direct_hash, g_direct_equal);
+  guint32 best = 0;
+  gsize best_count = 0;
+  at_color bg = {0, 0, 0};
+  unsigned x, y;
+  GHashTableIter it;
+  gpointer k, v;
+
+  /* Visit only the perimeter -- the top and bottom rows and the left and right
+     columns -- not the whole image, so this stays O(width + height) and needs
+     no cancellation check.  */
+  for (x = 0; x < width; x++) {
+    unsigned cols[2] = {0, height - 1};
+    unsigned i;
+    for (i = 0; i < (height > 1 ? 2u : 1u); i++) {
+      guint32 key = pack_pixel(bits + ((gsize)cols[i] * width + x) * planes, planes);
+      gsize n =
+          (gsize)GPOINTER_TO_SIZE(g_hash_table_lookup(hist, GSIZE_TO_POINTER((gsize)key))) + 1;
+      g_hash_table_insert(hist, GSIZE_TO_POINTER((gsize)key), GSIZE_TO_POINTER(n));
+    }
+  }
+  for (y = 1; y + 1 < height; y++) {
+    unsigned rows[2] = {0, width - 1};
+    unsigned i;
+    for (i = 0; i < (width > 1 ? 2u : 1u); i++) {
+      guint32 key = pack_pixel(bits + ((gsize)y * width + rows[i]) * planes, planes);
+      gsize n =
+          (gsize)GPOINTER_TO_SIZE(g_hash_table_lookup(hist, GSIZE_TO_POINTER((gsize)key))) + 1;
+      g_hash_table_insert(hist, GSIZE_TO_POINTER((gsize)key), GSIZE_TO_POINTER(n));
+    }
+  }
+
+  g_hash_table_iter_init(&it, hist);
+  while (g_hash_table_iter_next(&it, &k, &v)) {
+    gsize n = (gsize)GPOINTER_TO_SIZE(v);
+    if (n > best_count) {
+      best_count = n;
+      best = (guint32)GPOINTER_TO_SIZE(k);
+    }
+  }
+  g_hash_table_destroy(hist);
+
+  if (planes == 1) {
+    bg.r = bg.g = bg.b = (guint8)(best & 0xff);
+  } else {
+    bg.r = (guint8)((best >> 16) & 0xff);
+    bg.g = (guint8)((best >> 8) & 0xff);
+    bg.b = (guint8)(best & 0xff);
+  }
+  return bg;
+}
+
+gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
+                                    at_color *marker_out, at_gradient **grad_out,
+                                    cancel_hook *cancel)
+{
+  unsigned width = AT_BITMAP_WIDTH(bitmap), height = AT_BITMAP_HEIGHT(bitmap);
+  unsigned planes = AT_BITMAP_PLANES(bitmap);
+  unsigned char *bits = AT_BITMAP_BITS(bitmap);
+  gsize npix = (gsize)width * height;
+  unsigned stride, nch = (planes == 1) ? 1 : 3, ch;
+  at_color bg;
+  gsize nfg = 0, nbg = 0;
+
+  double Sxx = 0, Sxy = 0, Syy = 0, Sx = 0, Sy = 0, S1 = 0;
+  double Svx[3] = {0, 0, 0}, Svy[3] = {0, 0, 0}, Sv[3] = {0, 0, 0};
+  double coef[3][3];
+  double sse[3] = {0, 0, 0};
+  double dx = 0, dy = 0, dlen, best = -1.0;
+  double cx, cy, tc, tmin = 0, tmax = 0;
+  double p1x, p1y, p2x, p2y;
+  unsigned nsamp = 0;
+  gboolean enough_range = FALSE, have_t = FALSE;
+  at_color c1, c2, marker;
+  at_gradient *grad;
+
+  *grad_out = NULL;
+  if (planes != 1 && planes != 3)
+    return FALSE;
+  if (width < 2 || height < 2 || bits == NULL)
+    return FALSE;
+
+  bg = border_background(bits, width, height, planes);
+
+  /* Count foreground and background pixels.  */
+  for (unsigned y = 0; y < height; y++) {
+    const unsigned char *row = bits + (gsize)y * width * planes;
+    for (unsigned x = 0; x < width; x++) {
+      if (is_foreground(row + (gsize)x * planes, planes, bg))
+        nfg++;
+      else
+        nbg++;
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (nfg < GRADIENT_MIN_FG_PIXELS || (double)nfg < GRADIENT_MIN_FG_FRACTION * npix ||
+      (double)nbg < GRADIENT_MIN_BG_FRACTION * npix)
+    return FALSE;
+
+  /* Sample the foreground on a grid dense enough to bound the work.  */
+  stride = 1;
+  while (npix / ((gsize)stride * stride) > GRADIENT_MAX_SAMPLES)
+    stride++;
+
+  for (unsigned y = 0; y < height; y += stride) {
+    const unsigned char *row = bits + (gsize)y * width * planes;
+    for (unsigned x = 0; x < width; x += stride) {
+      const unsigned char *p = row + (gsize)x * planes;
+      double fx = x, fy = y;
+      if (!is_interior_fg(bits, width, height, planes, bg, x, y))
+        continue;
+      Sxx += fx * fx;
+      Sxy += fx * fy;
+      Syy += fy * fy;
+      Sx += fx;
+      Sy += fy;
+      S1 += 1.0;
+      for (ch = 0; ch < nch; ch++) {
+        double val = p[planes == 1 ? 0 : ch];
+        Svx[ch] += val * fx;
+        Svy[ch] += val * fy;
+        Sv[ch] += val;
+      }
+      nsamp++;
+    }
+  }
+  if (nsamp < 6)
+    return FALSE;
+
+  for (ch = 0; ch < nch; ch++) {
+    double b[3] = {Svx[ch], Svy[ch], Sv[ch]};
+    if (!solve3(Sxx, Sxy, Sx, Syy, Sy, S1, b, coef[ch]))
+      return FALSE;
+  }
+
+  for (ch = 0; ch < nch; ch++) {
+    double mag = coef[ch][0] * coef[ch][0] + coef[ch][1] * coef[ch][1];
+    if (mag > best) {
+      best = mag;
+      dx = coef[ch][0];
+      dy = coef[ch][1];
+    }
+  }
+  dlen = sqrt(dx * dx + dy * dy);
+  if (dlen < 1e-9)
+    return FALSE;
+  dx /= dlen;
+  dy /= dlen;
+
+  /* A single linear gradient varies along one direction, so every channel's
+     colour plane must tilt the same way.  If a channel's slope has a large
+     component perpendicular to the chosen direction, the colour runs in two
+     directions at once (say red across and blue down) and no one linear
+     gradient represents it: the stops, read along a single line, would drop
+     the other direction's ramp.  Leave that to normal tracing.  */
+  {
+    double dmag = sqrt(best); /* the dominant channel's slope magnitude */
+    for (ch = 0; ch < nch; ch++) {
+      double perp = fabs(-dy * coef[ch][0] + dx * coef[ch][1]);
+      if (perp > 0.25 * dmag)
+        return FALSE;
+    }
+  }
+
+  /* Validate the whole foreground at full density (not the sampling grid,
+     which can step over a thin feature), and find the gradient's span.  Every
+     foreground pixel must match the gradient: an interior pixel must lie near
+     the plane's prediction there, and a boundary pixel -- part of the
+     antialiased edge ring, excluded from the fit -- near the segment from that
+     prediction to the background.  Interior pixels that stray are foreign
+     content the hard segmentation would erase (a divider or text over the
+     gradient); a boundary that is mostly not blends is a contrasting frame.
+     Reject either.  The span is taken over the whole foreground so the emitted
+     gradient reaches the region edges even when the interior is a row or two. */
+  cx = Sx / S1;
+  cy = Sy / S1;
+  tc = cx * dx + cy * dy;
+  {
+    double bgc[3] = {bg.r, bg.g, bg.b};
+    gsize ninterior = 0, nboundary = 0, interior_foreign = 0, boundary_foreign = 0;
+
+    for (unsigned y = 0; y < height; y++) {
+      const unsigned char *row = bits + (gsize)y * width * planes;
+      for (unsigned x = 0; x < width; x++) {
+        const unsigned char *p = row + (gsize)x * planes;
+        double pred[3], px[3], t;
+        if (!is_foreground(p, planes, bg))
+          continue;
+        for (ch = 0; ch < nch; ch++) {
+          pred[ch] = coef[ch][0] * x + coef[ch][1] * y + coef[ch][2];
+          px[ch] = p[planes == 1 ? 0 : ch];
+        }
+        /* Span only the pixels that the mask will keep (>= half coverage), so
+           the stops sit at the shape's real extent rather than at a stray
+           barely-covered edge pixel.  */
+        if (coverage(px, pred, bgc, nch) >= GRADIENT_COVERAGE) {
+          t = x * dx + y * dy;
+          if (!have_t || t < tmin)
+            tmin = t;
+          if (!have_t || t > tmax)
+            tmax = t;
+          have_t = TRUE;
+        }
+        if (is_interior_fg(bits, width, height, planes, bg, x, y)) {
+          double dmax = 0;
+          ninterior++;
+          for (ch = 0; ch < nch; ch++) {
+            double e = pred[ch] - px[ch];
+            sse[ch] += e * e;
+            if (fabs(e) > dmax)
+              dmax = fabs(e);
+          }
+          if (dmax > GRADIENT_FOREIGN_TOL)
+            interior_foreign++;
+        } else {
+          nboundary++;
+          if (colour_seg_dist(px, pred, bgc, nch) > GRADIENT_BLEND_TOL)
+            boundary_foreign++;
+        }
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+    if (ninterior < 6 || !have_t)
+      return FALSE;
+    for (ch = 0; ch < nch; ch++)
+      if (sqrt(sse[ch] / ninterior) > GRADIENT_MAX_RMS)
+        return FALSE;
+    if (interior_foreign > GRADIENT_MAX_INTERIOR_FOREIGN)
+      return FALSE;
+    if (nboundary > 0 && (double)boundary_foreign > GRADIENT_MAX_BOUNDARY_FOREIGN * nboundary)
+      return FALSE;
+  }
+
+  /* Endpoints on the line through the foreground centroid, so an axis-aligned
+     gradient keeps an axis-aligned line (as in the whole-image detector).  */
+  p1x = cx + dx * (tmin - tc);
+  p1y = cy + dy * (tmin - tc);
+  p2x = cx + dx * (tmax - tc);
+  p2y = cy + dy * (tmax - tc);
+
+  {
+    guint8 rgb1[3], rgb2[3];
+    for (ch = 0; ch < 3; ch++) {
+      unsigned sc = (nch == 1) ? 0 : ch;
+      double v1 = coef[sc][0] * p1x + coef[sc][1] * p1y + coef[sc][2];
+      double v2 = coef[sc][0] * p2x + coef[sc][1] * p2y + coef[sc][2];
+      rgb1[ch] = clamp_u8(v1);
+      rgb2[ch] = clamp_u8(v2);
+      if (fabs(v1 - v2) >= GRADIENT_MIN_RANGE)
+        enough_range = TRUE;
+    }
+    if (!enough_range)
+      return FALSE;
+    c1.r = rgb1[0];
+    c1.g = rgb1[1];
+    c1.b = rgb1[2];
+    c2.r = rgb2[0];
+    c2.g = rgb2[1];
+    c2.b = rgb2[2];
+  }
+
+  /* If the gradient line passes within GRADIENT_BG_TOL of the background
+     colour somewhere along its run, the colour-distance classification above
+     flags that middle band as background and splits the region in two, leaving
+     a flat background-coloured seam across the gradient.  Leave such a gradient
+     to normal tracing; separating it cleanly needs the connected-region
+     growing still open on issue #440, not a background-distance threshold.
+     It straddles the background when some t in [0,1] puts the stop colour
+     colour(t) = c1 + t(c2 - c1) within the tolerance of the background in
+     every channel.  */
+  {
+    guint8 a[3] = {c1.r, c1.g, c1.b}, bb[3] = {c2.r, c2.g, c2.b};
+    guint8 bgc[3] = {bg.r, bg.g, bg.b};
+    double lo = 0.0, hi = 1.0;
+    gboolean straddles = TRUE;
+
+    for (ch = 0; ch < nch; ch++) {
+      double d = (double)bb[ch] - a[ch];
+      if (fabs(d) < 1e-9) {
+        /* This channel is constant; it is near the background everywhere or
+           nowhere.  */
+        if (abs((int)a[ch] - (int)bgc[ch]) > GRADIENT_BG_TOL) {
+          straddles = FALSE;
+          break;
+        }
+      } else {
+        double t0 = (bgc[ch] - GRADIENT_BG_TOL - a[ch]) / d;
+        double t1 = (bgc[ch] + GRADIENT_BG_TOL - a[ch]) / d;
+        if (t0 > t1) {
+          double tmp = t0;
+          t0 = t1;
+          t1 = tmp;
+        }
+        if (t0 > lo)
+          lo = t0;
+        if (t1 < hi)
+          hi = t1;
+        if (lo > hi) {
+          straddles = FALSE;
+          break;
+        }
+      }
+    }
+    if (straddles)
+      return FALSE;
+  }
+
+  /* The region's flat placeholder colour, the mid of the two stops.  The
+     gradient fill overrides it on output, so it only has to be distinct both
+     from the detected background and from any background colour the caller
+     excluded with -background-color (AVOID_BG): the tracer must keep the
+     region as its own outline, and find_outline_pixels() drops every pixel of
+     the caller's background colour, so a marker equal to it would make the
+     whole region vanish.  Nudge until it differs from both.  */
+  marker.r = (guint8)(((unsigned)c1.r + c2.r) / 2);
+  marker.g = (guint8)(((unsigned)c1.g + c2.g) / 2);
+  marker.b = (guint8)(((unsigned)c1.b + c2.b) / 2);
+  {
+    unsigned tries = 0;
+    while (tries++ < 256 && ((marker.r == bg.r && marker.g == bg.g && marker.b == bg.b) ||
+                             (avoid_bg != NULL && marker.r == avoid_bg->r &&
+                              marker.g == avoid_bg->g && marker.b == avoid_bg->b))) {
+      marker.r = (guint8)((marker.r + 17u) & 0xffu);
+      if (planes == 1)
+        marker.g = marker.b = marker.r;
+    }
+  }
+
+  /* Hard-segment the image: a pixel at least half covered by the gradient
+     becomes the marker, everything else the exact background colour.  Coverage
+     places the edge at the antialiased boundary's 50% line; classifying by the
+     looser is_foreground() distance would pull barely-covered edge pixels in
+     and grow the shape outward by about a pixel.  */
+  {
+    double bgc[3] = {bg.r, bg.g, bg.b};
+    for (unsigned y = 0; y < height; y++) {
+      unsigned char *row = bits + (gsize)y * width * planes;
+      for (unsigned x = 0; x < width; x++) {
+        unsigned char *p = row + (gsize)x * planes;
+        at_color c = bg;
+        if (is_foreground(p, planes, bg)) {
+          double pred[3], px[3];
+          for (ch = 0; ch < nch; ch++) {
+            pred[ch] = coef[ch][0] * x + coef[ch][1] * y + coef[ch][2];
+            px[ch] = p[planes == 1 ? 0 : ch];
+          }
+          if (coverage(px, pred, bgc, nch) >= GRADIENT_COVERAGE)
+            c = marker;
+        }
+        if (planes == 1) {
+          p[0] = c.r;
+        } else {
+          p[0] = c.r;
+          p[1] = c.g;
+          p[2] = c.b;
+        }
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+  }
+
+  /* The fit works in pixel-index coordinates -- pixel (x, y) sampled at the
+     point (x, y) -- but the traced outline is in pixel-edge coordinates, where
+     that pixel's centre is (x + 0.5, y + 0.5) (see pxl-outline.c).  Shift both
+     endpoints half a pixel into the outline's frame before the y flip, so the
+     stops sit on the pixel centres they were read from.  Without it a short
+     region (a few pixels across) saturates half a stop early.  The stop colours
+     were taken from the unshifted endpoints above, so only the positions move. */
+  grad = g_new(at_gradient, 1);
+  grad->p1.x = snap(p1x + 0.5);
+  grad->p1.y = snap(height - (p1y + 0.5));
+  grad->p1.z = 0.0f;
+  grad->p2.x = snap(p2x + 0.5);
+  grad->p2.y = snap(height - (p2y + 0.5));
+  grad->p2.z = 0.0f;
+  grad->n_stops = 2;
+  grad->stops = g_new(at_gradient_stop, 2);
+  grad->stops[0].offset = 0.0f;
+  grad->stops[0].color = c1;
+  grad->stops[1].offset = 1.0f;
+  grad->stops[1].color = c2;
+
+  *marker_out = marker;
+  *grad_out = grad;
+  return TRUE;
+}
+
+void attach_region_gradient(at_splines_type *splines, const at_color *marker,
+                            const at_gradient *grad)
+{
+  unsigned i;
+
+  for (i = 0; i < SPLINE_LIST_ARRAY_LENGTH(*splines); i++) {
+    spline_list_type *list = &SPLINE_LIST_ARRAY_ELT(*splines, i);
+    at_gradient *dup;
+
+    if (list->gradient != NULL || !at_color_equal(&list->color, marker))
+      continue;
+    dup = g_new(at_gradient, 1);
+    *dup = *grad;
+    dup->stops = g_new(at_gradient_stop, grad->n_stops);
+    memcpy(dup->stops, grad->stops, grad->n_stops * sizeof(at_gradient_stop));
+    list->gradient = dup;
+  }
 }
 
 /* Append a /FunctionType 2 exponential (linear, N=1) PDF/PostScript function

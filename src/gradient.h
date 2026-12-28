@@ -10,6 +10,7 @@
 #include "autotrace.h"
 #include "fit.h"
 #include "input.h"
+#include "progress.h"
 
 /* If BITMAP as a whole is a single linear colour gradient (issue #440),
    return a spline list array holding one rectangle that covers the image,
@@ -17,6 +18,40 @@
    tracing run.  The caller owns the result and frees it with
    at_splines_free().  */
 extern at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts);
+
+/* If part of BITMAP is a single linear colour gradient over a flat background
+   -- a button, or a shaded logo or text on a canvas (issue #440) -- hard-
+   segment BITMAP in place into that background colour plus one flat marker
+   colour covering the gradient region, store the fitted linear gradient in
+   *GRAD_OUT (the caller frees its `stops' and the struct) and the marker
+   colour in *MARKER_OUT, and return TRUE.  Otherwise leave BITMAP unchanged
+   and return FALSE.  After tracing, the caller attaches the gradient with
+   attach_region_gradient() to every outline whose flat colour is the marker,
+   so the region is written as one gradient-filled shape instead of a stack of
+   flat bands.  This is the whole-image detector's region-level counterpart;
+   it fits a colour plane to the foreground alone.  First cut: one foreground
+   gradient over a flat background; other region layouts (several gradients, a
+   gradient sky behind detailed foreground) fall through to normal tracing.
+   Polls CANCEL during its full-image passes and returns FALSE if cancelled
+   (the caller checks CANCEL to tell a cancel from "no gradient").  AVOID_BG,
+   when non-NULL, is the caller's -background-color: the marker is kept distinct
+   from it as well as from the detected background, since find_outline_pixels()
+   drops every pixel of the caller's background colour.  */
+extern gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
+                                           at_color *marker_out, at_gradient **grad_out,
+                                           cancel_hook *cancel);
+
+/* After tracing, fill every outline in SPLINES whose flat colour equals MARKER
+   with its own copy of GRAD (issue #440 region gradients).  A region with a
+   hole (a gradient ring or frame) traces as an outer outline and an
+   oppositely-wound hole, both in the marker colour; each gets the gradient.
+   With the background also drawn (no -background-color, or one that differs),
+   the hole shows the background as it should.  When -background-color drops the
+   background, though, the writers paint each gradient outline as its own path
+   rather than one compound path, so the hole is filled by the gradient instead
+   of subtracted; emitting compound gradient paths is left to #440.  */
+extern void attach_region_gradient(at_splines_type *splines, const at_color *marker,
+                                   const at_gradient *grad);
 
 /* Build the axial (linear, type 2) shading dictionary for GRADIENT, in the
    `<< /ShadingType 2 ... >>' syntax that PDF and PostScript share.  The PDF
