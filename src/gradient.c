@@ -972,22 +972,40 @@ gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
   {
     double bgc[3] = {bg.r, bg.g, bg.b};
     gsize ninterior = 0, nboundary = 0, interior_foreign = 0, boundary_foreign = 0;
+    gsize detached_foreign = 0;
 
     for (unsigned y = 0; y < height; y++) {
       const unsigned char *row = bits + (gsize)y * width * planes;
       for (unsigned x = 0; x < width; x++) {
         const unsigned char *p = row + (gsize)x * planes;
         double pred[3], px[3], t;
+        gboolean interior, kept;
         if (!is_foreground(p, planes, bg))
           continue;
         for (ch = 0; ch < nch; ch++) {
           pred[ch] = coef[ch][0] * x + coef[ch][1] * y + coef[ch][2];
           px[ch] = p[planes == 1 ? 0 : ch];
         }
+        interior = is_interior_fg(bits, width, height, planes, bg, x, y);
+        kept = coverage(px, pred, bgc, nch) >= GRADIENT_COVERAGE;
+        /* A foreground pixel the hard segmentation would ERASE (kept is false)
+           that is neither the solid region nor part of its antialiased edge is
+           a detached mark elsewhere on the canvas: it would simply vanish.  A
+           thin one is too little area to trip the fractional boundary test and
+           its colour may sit on the prediction-to-background segment, so count
+           it against the absolute foreign budget and drop it (#604).  A pixel
+           the segmentation RETAINS (kept) is not lost even if it does not touch
+           the solid region -- a thin gradient feature of the shape's own colour,
+           say -- so it stays in the span and is classified below; excluding it
+           would clamp the gradient short of it and recolour it (#605 review). */
+        if (!kept && !interior && !touches_interior_fg(bits, width, height, planes, bg, x, y)) {
+          detached_foreign++;
+          continue;
+        }
         /* Span only the pixels that the mask will keep (>= half coverage), so
            the stops sit at the shape's real extent rather than at a stray
            barely-covered edge pixel.  */
-        if (coverage(px, pred, bgc, nch) >= GRADIENT_COVERAGE) {
+        if (kept) {
           t = x * dx + y * dy;
           if (!have_t || t < tmin)
             tmin = t;
@@ -995,7 +1013,7 @@ gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
             tmax = t;
           have_t = TRUE;
         }
-        if (is_interior_fg(bits, width, height, planes, bg, x, y)) {
+        if (interior) {
           double dmax = 0;
           ninterior++;
           for (ch = 0; ch < nch; ch++) {
@@ -1020,7 +1038,7 @@ gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
     for (ch = 0; ch < nch; ch++)
       if (sqrt(sse[ch] / ninterior) > GRADIENT_MAX_RMS)
         return FALSE;
-    if (interior_foreign > GRADIENT_MAX_INTERIOR_FOREIGN)
+    if (interior_foreign + detached_foreign > GRADIENT_MAX_INTERIOR_FOREIGN)
       return FALSE;
     if (nboundary > 0 && (double)boundary_foreign > GRADIENT_MAX_BOUNDARY_FOREIGN * nboundary)
       return FALSE;

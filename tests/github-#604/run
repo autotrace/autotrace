@@ -1,0 +1,45 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -gradients detects a linear gradient confined to a region over a flat
+# background and rewrites the image to that region's marker colour plus the
+# background (issue #440). A detached mark elsewhere on the canvas must not be
+# swallowed by that hard segmentation and erased: if the fit cannot account for
+# the mark as part of the region, it falls back to normal tracing, which keeps
+# the mark (issue #604).
+#
+# detached-linear.png is a vertical navy->gold linear gradient square on a white
+# canvas, plus a detached light line (#dad3c5) off to the side. That colour is
+# ~30% of the way from white toward the gradient's prediction at that row, so it
+# is under half coverage (the hard segmentation would turn it into background)
+# yet lies on the prediction-to-background segment (so the old boundary test
+# mistook it for an antialiased edge and let the fit through). Made with
+#   magick -size 60x60 gradient:navy-gold lin.png
+#   magick -size 160x160 xc:white lin.png -geometry +20+20 -composite \
+#     -strip -alpha off -define png:color-type=2 linbase.png
+#   magick linbase.png -fill '#dad3c5' \
+#     -draw "line 120,45 150,45" -draw "line 120,50 150,50" \
+#     -draw "line 120,55 150,55" \
+#     -strip -alpha off -define png:color-type=2 detached-linear.png
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg -output-file $DIR/out.svg
+}
+
+trace -gradients -background-color FFFFFF -color-count 32 $DIR/detached-linear.png
+# The detached mark means this is not one clean gradient region, so -gradients
+# must not collapse it to a single gradient-filled shape (which would erase the
+# mark); it falls back to normal tracing instead.
+if grep -q '<linearGradient' $DIR/out.svg; then
+    fail "detached-linear.png with -gradients: detached mark swallowed into a gradient region"
+fi
+
+rm -f $DIR/out.svg
+ok
