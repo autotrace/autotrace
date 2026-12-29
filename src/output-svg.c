@@ -54,14 +54,22 @@ static void out_gradient_defs(FILE *file, spline_list_array_type shape, int heig
       fputs("<defs>\n", file);
       opened = TRUE;
     }
-    fprintf(file,
-            "<linearGradient id=\"grad%u\" gradientUnits=\"userSpaceOnUse\" "
-            "x1=\"%g\" y1=\"%g\" x2=\"%g\" y2=\"%g\">\n",
-            this_list, g->p1.x, height - g->p1.y, g->p2.x, height - g->p2.y);
+    if (g->type == AT_GRADIENT_RADIAL)
+      /* A radial gradient: the circle centred on P1 with radius RADIUS, its
+         colour running out from the focal point P2 (#440).  */
+      fprintf(file,
+              "<radialGradient id=\"grad%u\" gradientUnits=\"userSpaceOnUse\" "
+              "cx=\"%g\" cy=\"%g\" r=\"%g\" fx=\"%g\" fy=\"%g\">\n",
+              this_list, g->p1.x, height - g->p1.y, g->radius, g->p2.x, height - g->p2.y);
+    else
+      fprintf(file,
+              "<linearGradient id=\"grad%u\" gradientUnits=\"userSpaceOnUse\" "
+              "x1=\"%g\" y1=\"%g\" x2=\"%g\" y2=\"%g\">\n",
+              this_list, g->p1.x, height - g->p1.y, g->p2.x, height - g->p2.y);
     for (s = 0; s < g->n_stops; s++)
       fprintf(file, "<stop offset=\"%g\" stop-color=\"#%02x%02x%02x\"/>\n", g->stops[s].offset,
               g->stops[s].color.r, g->stops[s].color.g, g->stops[s].color.b);
-    fputs("</linearGradient>\n", file);
+    fputs(g->type == AT_GRADIENT_RADIAL ? "</radialGradient>\n" : "</linearGradient>\n", file);
   }
   if (opened)
     fputs("</defs>\n", file);

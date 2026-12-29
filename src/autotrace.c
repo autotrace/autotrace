@@ -653,12 +653,18 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
      colours; gradient fitting synthesises interpolated stop colours, so skip
      it when a palette is active, as for median cut below. */
   if (opts->gradients && !opts->centerline && !(opts->palette && opts->palette_count)) {
-    at_splines_type *grad_splines = detect_image_gradient(bitmap, opts);
+    at_splines_type *grad_splines = detect_image_gradient(bitmap, opts, &cancel);
     if (grad_splines != NULL) {
       g_free(subpixel_cov);
       if (notify_progress)
         notify_progress(1.0, progress_data);
       return grad_splines;
+    }
+    /* detect_image_gradient() honours the cancel hook in its passes and returns
+       NULL on cancel; stop here as the later passes would (NULL splines).  */
+    if (cancel.cancelled) {
+      g_free(subpixel_cov);
+      return NULL;
     }
     /* Not a whole-image gradient: try a gradient region over a flat
        background (a button or shaded logo on a canvas, #440).  On success the

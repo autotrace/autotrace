@@ -1,0 +1,53 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -gradients detects when the whole image is a single RADIAL gradient -- colour
+# in concentric circles about a centre, as a sphere or a spotlight -- and writes
+# it as one shape with a radial gradient fill, rather than a stack of flat
+# colour bands (issue #440, radial gradients).
+#
+# Made with
+#   magick -size 96x96 radial-gradient:navy-gold \
+#     -strip -define png:color-type=2 disc.png
+#
+# ImageMagick's radial-gradient: ramps the colour linearly from the centre to
+# the nearest edge and holds the rim colour beyond, so the fit is a clamped
+# linear ramp and the writers pad the rim colour outside the gradient radius.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg -output-file $DIR/out.svg
+}
+paths() {
+    grep -c '<path' $DIR/out.svg
+}
+
+# Without the option the radial gradient is a stack of flat bands; with it the
+# whole image is one radial-gradient-filled shape.
+trace -color-count 32 $DIR/disc.png
+before=`paths`
+trace -gradients -color-count 32 $DIR/disc.png
+if ! grep -q '<radialGradient ' $DIR/out.svg; then
+    fail "disc.png with -gradients: no <radialGradient> in the output"
+fi
+if ! grep -q 'fill:url(#grad' $DIR/out.svg; then
+    fail "disc.png with -gradients: no outline is filled from the gradient"
+fi
+if [ `paths` -ge "$before" ]; then
+    fail "disc.png with -gradients: $before path(s) not reduced (`paths`)"
+fi
+# The radial gradient names a centre, a radius and a focal point.
+for attr in 'cx=' 'cy=' 'r=' 'fx=' 'fy='; do
+    if ! grep '<radialGradient ' $DIR/out.svg | grep -q "$attr"; then
+        fail "disc.png with -gradients: radialGradient has no $attr"
+    fi
+done
+
+rm -f $DIR/out.svg
+ok

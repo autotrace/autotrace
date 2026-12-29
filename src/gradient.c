@@ -149,7 +149,251 @@ static spline_type line_spline(double ax, double ay, double bx, double by)
   return s;
 }
 
-at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts)
+/* Solve the 2x2 system [a b; b d] * out = [e; f].  Returns FALSE if singular
+   relative to its scale, i.e. the rows are (near) parallel.  */
+static gboolean solve2(double a, double b, double d, double e, double f, double out[2])
+{
+  double det = a * d - b * b;
+  double scale = fabs(a) + fabs(d) + fabs(b);
+  if (scale < 1e-9 || fabs(det) < 1e-6 * scale * scale)
+    return FALSE;
+  out[0] = (d * e - b * f) / det;
+  out[1] = (a * f - b * e) / det;
+  return TRUE;
+}
+
+/* Try to fit the whole image as a RADIAL gradient (#440): concentric circles
+   of colour about a centre.  A radial gradient's colour is constant on circles,
+   so its spatial colour gradient points along the radius everywhere; the centre
+   is where those radial lines meet.  Estimate it as the least-squares
+   intersection of each sampled pixel's colour-gradient line (closed form), then
+   model the colour as a clamped linear ramp from the centre colour out to a
+   radius RO where it reaches the rim colour, holding the rim colour beyond.
+
+   On success fills the centre (CXO, CYO), the ramp radius RO, the centre colour
+   C1O and rim colour C2O, and the fit's worst-channel RMS in *RMSO, all in
+   pixel-index coordinates; returns FALSE (fitting nothing) when the image is
+   not radial -- including a linear gradient, whose colour-gradient lines are
+   parallel and never meet, so the 2x2 intersection is singular.  */
+static gboolean detect_radial_whole_image(const unsigned char *bits, unsigned width,
+                                          unsigned height, unsigned planes, unsigned nch,
+                                          unsigned stride, cancel_hook *cancel, double *cxo,
+                                          double *cyo, double *ro, at_color *c1o, at_color *c2o,
+                                          double *rmso)
+{
+  /* Normal-equation accumulators for the centre: M = sum w (I - u u^T),
+     rhs = sum w (I - u u^T) P, with u the unit colour-gradient direction and
+     w its magnitude.  */
+  double m00 = 0, m01 = 0, m11 = 0, r0 = 0, r1 = 0;
+  double cx, cy;
+  double S1 = 0, sse[3] = {0, 0, 0};
+  double cen[2];
+  unsigned ch, nsamp = 0;
+  gboolean enough_range = FALSE;
+
+  /* Pass 1: accumulate the centre's least-squares intersection from each
+     interior sample's dominant-channel colour gradient (central differences).  */
+  for (unsigned y = stride; y + stride < height; y += stride) {
+    for (unsigned x = stride; x + stride < width; x += stride) {
+      double gx = 0, gy = 0, gmag = 0, inv, ux, uy, w, k, px = x, py = y;
+      for (ch = 0; ch < nch; ch++) {
+        unsigned c = planes == 1 ? 0 : ch;
+        const unsigned char *rp = bits + ((gsize)y * width + x) * planes;
+        double ex = (double)rp[c + planes] - rp[c - (ptrdiff_t)planes];
+        double ey = (double)rp[c + (gsize)planes * width] - rp[c - (ptrdiff_t)planes * width];
+        double mag = ex * ex + ey * ey;
+        if (mag > gmag) {
+          gmag = mag;
+          gx = ex;
+          gy = ey;
+        }
+      }
+      if (gmag < 1e-9)
+        continue;
+      inv = 1.0 / sqrt(gmag);
+      ux = gx * inv;
+      uy = gy * inv;
+      w = sqrt(gmag); /* weight stronger, more reliable gradients more */
+      /* (I - u u^T) rows, times w.  */
+      m00 += w * (1 - ux * ux);
+      m01 += w * (-ux * uy);
+      m11 += w * (1 - uy * uy);
+      k = w * ((1 - ux * ux) * px + (-ux * uy) * py);
+      r0 += k;
+      r1 += w * ((-ux * uy) * px + (1 - uy * uy) * py);
+      nsamp++;
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (nsamp < 16)
+    return FALSE;
+  if (!solve2(m00, m01, m11, r0, r1, cen))
+    return FALSE; /* parallel gradients: linear, not radial */
+  cx = cen[0];
+  cy = cen[1];
+  if (cx < 0 || cy < 0 || cx > width || cy > height)
+    return FALSE; /* centre outside the image: not a radial fill of it */
+
+  /* The colour at the centre and at the rim.  A radial gradient often ramps to
+     a radius short of the corner and holds the rim colour beyond it (a disc of
+     colour on a surround of the end colour, as ImageMagick's radial-gradient:
+     does), so model the ramp as CLAMPED linear: colour(r) = cc + min(r/R, 1)
+     (co - cc), with R the radius at which the ramp reaches the rim colour CO.
+     The writers pad/extend the rim colour beyond R, reproducing the clamp.
+     Average the innermost and outermost rings for CC and CO.  */
+  {
+    double rcorner = 0, cc[3] = {0, 0, 0}, co[3] = {0, 0, 0}, dir[3] = {0, 0, 0}, dd = 0;
+    double ncc = 0, nco = 0, R;
+    double corners[4][2] = {{0, 0}, {width, 0}, {width, height}, {0, height}};
+    for (unsigned i = 0; i < 4; i++) {
+      double d = sqrt((corners[i][0] - cx) * (corners[i][0] - cx) +
+                      (corners[i][1] - cy) * (corners[i][1] - cy));
+      if (d > rcorner)
+        rcorner = d;
+    }
+    if (rcorner < 2)
+      return FALSE;
+    for (unsigned y = 0; y < height; y += stride) {
+      for (unsigned x = 0; x < width; x += stride) {
+        const unsigned char *p = bits + ((gsize)y * width + x) * planes;
+        double r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / rcorner;
+        double *acc = (r <= 0.12) ? cc : (r >= 0.88) ? co : NULL;
+        if (!acc)
+          continue;
+        for (ch = 0; ch < nch; ch++)
+          acc[ch] += p[planes == 1 ? 0 : ch];
+        if (acc == cc)
+          ncc += 1.0;
+        else
+          nco += 1.0;
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+    if (ncc < 1 || nco < 1)
+      return FALSE;
+    for (ch = 0; ch < nch; ch++) {
+      cc[ch] /= ncc;
+      co[ch] /= nco;
+      dir[ch] = co[ch] - cc[ch];
+      dd += dir[ch] * dir[ch];
+      if (fabs(dir[ch]) >= GRADIENT_MIN_RANGE)
+        enough_range = TRUE;
+    }
+    if (!enough_range || dd < 1e-9)
+      return FALSE;
+
+    /* Fit each channel's colour as a + b*rn over the pixels still interpolating,
+       with rn = r / rcorner the radius normalised to [0, 1] (raw-pixel radii
+       make the regression's columns differ in scale by the image size, so a
+       large image's normal equations go singular and a valid gradient is
+       wrongly rejected).  The disc-averaged CC is biased outward -- a disc's
+       mean radius is 2/3 of its edge -- so take the true centre colour from the
+       line's intercept at r = 0, not CC.  A pixel is on the ramp when its
+       colour projected onto the centre->rim direction lies strictly inside
+       (0, 1); the ring colours CC and CO give that projection.  */
+    {
+      double Srr = 0, Sr = 0, Sn = 0, Sv[3] = {0, 0, 0}, Svr[3] = {0, 0, 0};
+      double a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+      double bestb = 0;
+      unsigned dom = 0;
+      guint8 c1[3], c2[3];
+      for (unsigned y = 0; y < height; y += stride) {
+        for (unsigned x = 0; x < width; x += stride) {
+          const unsigned char *p = bits + ((gsize)y * width + x) * planes;
+          double rn = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / rcorner, t = 0;
+          for (ch = 0; ch < nch; ch++)
+            t += (p[planes == 1 ? 0 : ch] - cc[ch]) * dir[ch];
+          t /= dd;
+          if (t <= 0.05 || t >= 0.95)
+            continue;
+          Srr += rn * rn;
+          Sr += rn;
+          Sn += 1.0;
+          for (ch = 0; ch < nch; ch++) {
+            double v = p[planes == 1 ? 0 : ch];
+            Sv[ch] += v;
+            Svr[ch] += v * rn;
+          }
+        }
+        if (cancel_after_steps(cancel, width))
+          return FALSE;
+      }
+      if (Sn < 6)
+        return FALSE;
+      for (ch = 0; ch < nch; ch++) {
+        double sol[2];
+        if (!solve2(Srr, Sr, Sn, Svr[ch], Sv[ch], sol))
+          return FALSE;
+        b[ch] = sol[0] / rcorner; /* back to colour per pixel of radius */
+        a[ch] = sol[1];
+        if (fabs(b[ch]) > fabs(bestb)) {
+          bestb = b[ch];
+          dom = ch; /* steepest channel; track the index, no float == test */
+        }
+      }
+      if (fabs(bestb) < 1e-9)
+        return FALSE;
+
+      /* The ramp radius R is where the steepest channel's line reaches the rim
+         colour (the clamped outer ring CO).  */
+      R = (co[dom] - a[dom]) / b[dom];
+      if (R < 1 || R > 1.5 * rcorner)
+        return FALSE;
+
+      /* The emitted stops are the centre and rim colours clamped to 0..255 (the
+         intercept of a clipped-core ramp can fall outside the range).  Validate
+         the residual against those EMITTED stops -- colour(r) = c1 + min(r/R, 1)
+         (c2 - c1) -- not the raw coefficients, so an apparently good fit cannot
+         clamp to a visibly different gradient.  */
+      for (ch = 0; ch < nch; ch++) {
+        c1[ch] = clamp_u8(a[ch]);
+        c2[ch] = clamp_u8(a[ch] + b[ch] * R);
+      }
+      /* Validate at FULL pixel density, not on the subsampling grid the fit
+         used: a thin non-gradient feature (a one-pixel divider) can fall
+         between grid lines and contribute no error, pass the gate, and be
+         erased by the single rectangle.  Scan every pixel so its error counts
+         (as detect_foreground_gradient does).  */
+      for (unsigned y = 0; y < height; y++) {
+        for (unsigned x = 0; x < width; x++) {
+          const unsigned char *p = bits + ((gsize)y * width + x) * planes;
+          double r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+          double f = r / R;
+          if (f > 1)
+            f = 1;
+          S1 += 1.0;
+          for (ch = 0; ch < nch; ch++) {
+            double e = c1[ch] + f * ((double)c2[ch] - c1[ch]) - p[planes == 1 ? 0 : ch];
+            sse[ch] += e * e;
+          }
+        }
+        if (cancel_after_steps(cancel, width))
+          return FALSE;
+      }
+      for (ch = 0; ch < nch; ch++) {
+        double rms = sqrt(sse[ch] / S1);
+        if (rms > *rmso)
+          *rmso = rms;
+      }
+
+      c1o->r = c1[0];
+      c1o->g = c1[nch == 1 ? 0 : 1];
+      c1o->b = c1[nch == 1 ? 0 : 2];
+      c2o->r = c2[0];
+      c2o->g = c2[nch == 1 ? 0 : 1];
+      c2o->b = c2[nch == 1 ? 0 : 2];
+    }
+    *cxo = cx;
+    *cyo = cy;
+    *ro = R;
+  }
+  return TRUE;
+}
+
+at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts,
+                                       cancel_hook *cancel)
 {
   unsigned width = AT_BITMAP_WIDTH(bitmap), height = AT_BITMAP_HEIGHT(bitmap);
   unsigned planes = AT_BITMAP_PLANES(bitmap);
@@ -186,6 +430,68 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
   while (npix / ((gsize)stride * stride) > GRADIENT_MAX_SAMPLES)
     stride++;
 
+  /* A radial gradient's best-fit colour plane is flat (its linear trend
+     cancels by symmetry), so the linear fit below would reject it as "no
+     gradient".  Try a radial fit first; it fits nothing but a true radial
+     gradient (a linear one has parallel colour-gradient lines that never meet),
+     so a non-radial image falls straight through to the linear fit (#440).  */
+  {
+    double rcx = 0, rcy = 0, rrad = 0, rrms = 0;
+    at_color rc1 = {0, 0, 0}, rc2 = {0, 0, 0}, rmid;
+
+    if (detect_radial_whole_image(bits, width, height, planes, nch, stride, cancel, &rcx, &rcy,
+                                  &rrad, &rc1, &rc2, &rrms) &&
+        rrms <= GRADIENT_MAX_RMS) {
+      rmid.r = (guint8)(((unsigned)rc1.r + rc2.r) / 2);
+      rmid.g = (guint8)(((unsigned)rc1.g + rc2.g) / 2);
+      rmid.b = (guint8)(((unsigned)rc1.b + rc2.b) / 2);
+
+      list = empty_spline_list();
+      append_spline(&list, line_spline(0, 0, width, 0));
+      append_spline(&list, line_spline(width, 0, width, height));
+      append_spline(&list, line_spline(width, height, 0, height));
+      append_spline(&list, line_spline(0, height, 0, 0));
+      list.clockwise = TRUE;
+      list.open = FALSE;
+      list.color = rmid;
+
+      /* The fit samples pixel (x, y) at (x, y), but the traced outline is in
+         pixel-edge coordinates where that pixel's centre is (x + 0.5, y + 0.5)
+         (see pxl-outline.c and detect_foreground_gradient()).  Shift the centre
+         half a pixel into the outline's frame before the y flip, or a small
+         radial gradient renders offset by half a pixel; the radius is a length
+         and does not move.  */
+      grad = g_new(at_gradient, 1);
+      grad->type = AT_GRADIENT_RADIAL;
+      grad->p1.x = snap(rcx + 0.5);
+      grad->p1.y = snap(height - (rcy + 0.5));
+      grad->p1.z = 0.0f;
+      grad->p2 = grad->p1; /* focal point at the centre */
+      grad->radius = (gfloat)rrad;
+      grad->n_stops = 2;
+      grad->stops = g_new(at_gradient_stop, 2);
+      grad->stops[0].offset = 0.0f;
+      grad->stops[0].color = rc1;
+      grad->stops[1].offset = 1.0f;
+      grad->stops[1].color = rc2;
+      list.gradient = grad;
+
+      splines = g_new(at_splines_type, 1);
+      *splines = new_spline_list_array();
+      splines->width = (unsigned int)width;
+      splines->height = (unsigned int)height;
+      splines->centerline = FALSE;
+      splines->preserve_width = FALSE;
+      splines->width_weight_factor = fitting_opts->width_weight_factor;
+      if (fitting_opts->background_color)
+        splines->background_color = at_color_copy(fitting_opts->background_color);
+      else
+        splines->background_color = NULL;
+      append_spline_list(splines, list);
+      return splines;
+    }
+  }
+
   for (unsigned y = 0; y < height; y += stride) {
     for (unsigned x = 0; x < width; x += stride) {
       const unsigned char *p = bits + ((gsize)y * width + x) * planes;
@@ -205,6 +511,8 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
       }
       nsamp++;
     }
+    if (cancel_after_steps(cancel, width))
+      return NULL;
   }
   if (nsamp < 6)
     return NULL;
@@ -232,20 +540,29 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
   dx /= dlen;
   dy /= dlen;
 
-  for (unsigned y = 0; y < height; y += stride) {
-    for (unsigned x = 0; x < width; x += stride) {
-      const unsigned char *p = bits + ((gsize)y * width + x) * planes;
-      for (ch = 0; ch < nch; ch++) {
-        double pred = coef[ch][0] * x + coef[ch][1] * y + coef[ch][2];
-        double e = pred - p[planes == 1 ? 0 : ch];
-        sse[ch] += e * e;
+  /* Validate at FULL pixel density, not on the subsampling grid the fit used,
+     so a thin non-gradient feature between grid lines cannot escape the error
+     check and be erased by the single rectangle.  */
+  {
+    gsize nval = 0;
+    for (unsigned y = 0; y < height; y++) {
+      for (unsigned x = 0; x < width; x++) {
+        const unsigned char *p = bits + ((gsize)y * width + x) * planes;
+        for (ch = 0; ch < nch; ch++) {
+          double pred = coef[ch][0] * x + coef[ch][1] * y + coef[ch][2];
+          double e = pred - p[planes == 1 ? 0 : ch];
+          sse[ch] += e * e;
+        }
+        nval++;
       }
+      if (cancel_after_steps(cancel, width))
+        return NULL;
     }
-  }
-  for (ch = 0; ch < nch; ch++) {
-    double rms = sqrt(sse[ch] / nsamp);
-    if (rms > GRADIENT_MAX_RMS)
-      return NULL;
+    for (ch = 0; ch < nch; ch++) {
+      double rms = sqrt(sse[ch] / nval);
+      if (rms > GRADIENT_MAX_RMS)
+        return NULL;
+    }
   }
 
   /* Project the image's four corners onto the gradient direction to find how
@@ -317,6 +634,8 @@ at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fit
   list.color = mid;
 
   grad = g_new(at_gradient, 1);
+  grad->type = AT_GRADIENT_LINEAR;
+  grad->radius = 0.0f;
   grad->p1.x = snap(p1x);
   grad->p1.y = snap(height - p1y);
   grad->p1.z = 0.0f;
@@ -820,6 +1139,8 @@ gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
      region (a few pixels across) saturates half a stop early.  The stop colours
      were taken from the unshifted endpoints above, so only the positions move. */
   grad = g_new(at_gradient, 1);
+  grad->type = AT_GRADIENT_LINEAR;
+  grad->radius = 0.0f;
   grad->p1.x = snap(p1x + 0.5);
   grad->p1.y = snap(height - (p1y + 0.5));
   grad->p1.z = 0.0f;
@@ -873,7 +1194,10 @@ gboolean at_gradient_equal(const at_gradient *a, const at_gradient *b)
     return TRUE;
   if (a == NULL || b == NULL)
     return FALSE;
-  if (a->n_stops != b->n_stops || !coord_equal(a->p1, b->p1) || !coord_equal(a->p2, b->p2))
+  if (a->type != b->type || a->n_stops != b->n_stops || !coord_equal(a->p1, b->p1) ||
+      !coord_equal(a->p2, b->p2))
+    return FALSE;
+  if (a->type == AT_GRADIENT_RADIAL && memcmp(&a->radius, &b->radius, sizeof a->radius) != 0)
     return FALSE;
   for (s = 0; s < a->n_stops; s++) {
     gfloat oa = a->stops[s].offset, ob = b->stops[s].offset;
@@ -914,9 +1238,19 @@ GString *at_gradient_shading_dict(const at_gradient *gradient)
   GString *s = g_string_new(NULL);
   unsigned i;
 
-  g_string_append_printf(
-      s, "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [%g %g %g %g] /Function ",
-      gradient->p1.x, gradient->p1.y, gradient->p2.x, gradient->p2.y);
+  if (gradient->type == AT_GRADIENT_RADIAL)
+    /* ShadingType 3 interpolates between two circles: the focal point P2 with
+       radius 0 at offset 0, and the circle centred on P1 with RADIUS at offset
+       1.  */
+    g_string_append_printf(s,
+                           "<< /ShadingType 3 /ColorSpace /DeviceRGB "
+                           "/Coords [%g %g 0 %g %g %g] /Function ",
+                           gradient->p2.x, gradient->p2.y, gradient->p1.x, gradient->p1.y,
+                           gradient->radius);
+  else
+    g_string_append_printf(
+        s, "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [%g %g %g %g] /Function ",
+        gradient->p1.x, gradient->p1.y, gradient->p2.x, gradient->p2.y);
 
   if (gradient->n_stops <= 2) {
     /* One exponential function interpolates the two end colours.  */
