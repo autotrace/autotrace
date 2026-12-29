@@ -17,7 +17,8 @@
    with its `gradient' member set; otherwise return NULL and let normal
    tracing run.  The caller owns the result and frees it with
    at_splines_free().  */
-extern at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts);
+extern at_splines_type *detect_image_gradient(at_bitmap *bitmap, fitting_opts_type *fitting_opts,
+                                              cancel_hook *cancel);
 
 /* If part of BITMAP is a single linear colour gradient over a flat background
    -- a button, or a shaded logo or text on a canvas (issue #440) -- hard-

@@ -88,6 +88,7 @@ typedef enum _at_centerline_method at_centerline_method;
 typedef enum _at_color_space at_color_space;
 typedef struct _at_gradient_stop at_gradient_stop;
 typedef struct _at_gradient at_gradient;
+typedef enum _at_gradient_type at_gradient_type;
 
 /* A Bezier spline can be represented as four points in the real plane:
    a starting point, ending point, and two control points.  The
@@ -100,11 +101,21 @@ struct _at_spline_type {
   gfloat linearity;
 };
 
-/* A linear colour gradient a writer may fill an outline with instead of a
-   flat colour (issue #440).  The colour runs along the line from P1 to P2,
-   in the same coordinate system as the spline points; STOPS[i].offset is a
-   fraction from 0 (at P1) to 1 (at P2).  Only writers that can express a
-   gradient use it; the others fall back to COLOR.  */
+/* The shape of an at_gradient (issue #440).  LINEAR is the original kind and
+   is zero, so code that leaves TYPE unset gets a linear gradient.  */
+enum _at_gradient_type { AT_GRADIENT_LINEAR = 0, AT_GRADIENT_RADIAL };
+
+/* A colour gradient a writer may fill an outline with instead of a flat
+   colour (issue #440).  STOPS[i].offset is a fraction from 0 to 1, and the
+   geometry is in the same coordinate system as the spline points.
+
+   - A LINEAR gradient runs along the line from P1 (offset 0) to P2 (offset 1).
+   - A RADIAL gradient runs from its focal point P2 (offset 0) outward to the
+     circle centred on P1 with radius RADIUS (offset 1).  P2 equal to P1 is the
+     common centred case.  TYPE and RADIUS are unused by a linear gradient.
+
+   Only writers that can express a gradient use it; the others fall back to
+   COLOR.  */
 struct _at_gradient_stop {
   gfloat offset;
   at_color color;
@@ -114,6 +125,8 @@ struct _at_gradient {
   at_real_coord p1, p2;
   unsigned n_stops;
   at_gradient_stop *stops;
+  at_gradient_type type;
+  gfloat radius;
 };
 
 /* Each outline in a character is typically represented by many
