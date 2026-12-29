@@ -672,10 +672,23 @@ static at_splines_type *trace_bitmap(at_bitmap *bitmap, at_fitting_opts_type *op
        reduction below is skipped, and the gradient is attached to the marker
        region's outline after fitting.  */
     if (detect_foreground_gradient(bitmap, opts->background_color, &region_marker, &region_gradient,
-                                   &cancel) == FALSE &&
-        cancel.cancelled) {
-      g_free(subpixel_cov);
-      return NULL;
+                                   &cancel) == FALSE) {
+      if (cancel.cancelled) {
+        g_free(subpixel_cov);
+        return NULL;
+      }
+      /* Not a linear region either: try a RADIAL gradient region -- a shaded
+         sphere or a spotlight on a canvas (#440/#602).  A radial foreground's
+         colour plane is flat, so the linear detector above bailed before
+         touching the bitmap, and this runs on the pristine image; on success
+         the bitmap is likewise hard-segmented and the gradient attached after
+         fitting.  */
+      if (detect_foreground_radial_gradient(bitmap, opts->background_color, &region_marker,
+                                            &region_gradient, &cancel) == FALSE &&
+          cancel.cancelled) {
+        g_free(subpixel_cov);
+        return NULL;
+      }
     }
   }
 
