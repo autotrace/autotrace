@@ -42,6 +42,23 @@ extern gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *av
                                            at_color *marker_out, at_gradient **grad_out,
                                            cancel_hook *cancel);
 
+/* The radial counterpart of detect_foreground_gradient(): part of BITMAP is a
+   single RADIAL gradient over a flat background -- a shaded sphere, a button
+   highlight, a spotlight on a canvas (issues #440, #602).  Same machinery (find
+   the background, fit the model to the foreground alone, validate at full
+   density, hard-segment in place to one marker colour over the background), but
+   with the nonlinear centre-and-clamped-ramp fit of the whole-image radial
+   detector in place of the colour plane.  Stores the fitted radial gradient in
+   *GRAD_OUT and the marker in *MARKER_OUT and returns TRUE, or leaves BITMAP
+   unchanged and returns FALSE.  A radial foreground's colour plane is flat, so
+   detect_foreground_gradient() bails before mutating and this runs next on the
+   pristine bitmap; the caller attaches the gradient with
+   attach_region_gradient() as for the linear case.  Polls CANCEL like the
+   linear detector.  */
+extern gboolean detect_foreground_radial_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
+                                                  at_color *marker_out, at_gradient **grad_out,
+                                                  cancel_hook *cancel);
+
 /* After tracing, fill every outline in SPLINES whose flat colour equals MARKER
    with its own copy of GRAD (issue #440 region gradients).  A region with a
    hole (a gradient ring or frame) traces as an outer outline and an

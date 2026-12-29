@@ -714,6 +714,30 @@ static gboolean is_interior_fg(const unsigned char *bits, unsigned width, unsign
          is_foreground(p + (gsize)width * planes, planes, bg);
 }
 
+/* TRUE if any of (X,Y)'s eight neighbours is interior foreground, i.e. (X,Y)
+   touches the solid body of a region.  The radial region detector uses it to
+   tell a genuine antialiased edge pixel -- which rings the solid gradient
+   region -- from detached foreground that merely happens to sit on the
+   prediction-to-background colour segment: an unrelated thin mark, even one
+   bridged to the region through a thread of low-coverage pixels, is not
+   adjacent to the solid body and so is counted as foreign, not antialiasing. */
+static gboolean touches_interior_fg(const unsigned char *bits, unsigned width, unsigned height,
+                                    unsigned planes, at_color bg, unsigned x, unsigned y)
+{
+  int dx, dy;
+
+  for (dy = -1; dy <= 1; dy++) {
+    for (dx = -1; dx <= 1; dx++) {
+      int nx = (int)x + dx, ny = (int)y + dy;
+      if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= (int)width || ny >= (int)height)
+        continue;
+      if (is_interior_fg(bits, width, height, planes, bg, (unsigned)nx, (unsigned)ny))
+        return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 /* Max-norm distance from colour P to the segment from A to B in colour space,
    all given as per-channel doubles.  Used to test whether a boundary pixel is
    a blend of the gradient prediction (A) and the background (B).  */
@@ -1147,6 +1171,420 @@ gboolean detect_foreground_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
   grad->p2.x = snap(p2x + 0.5);
   grad->p2.y = snap(height - (p2y + 0.5));
   grad->p2.z = 0.0f;
+  grad->n_stops = 2;
+  grad->stops = g_new(at_gradient_stop, 2);
+  grad->stops[0].offset = 0.0f;
+  grad->stops[0].color = c1;
+  grad->stops[1].offset = 1.0f;
+  grad->stops[1].color = c2;
+
+  *marker_out = marker;
+  *grad_out = grad;
+  return TRUE;
+}
+
+gboolean detect_foreground_radial_gradient(at_bitmap *bitmap, const at_color *avoid_bg,
+                                           at_color *marker_out, at_gradient **grad_out,
+                                           cancel_hook *cancel)
+{
+  unsigned width = AT_BITMAP_WIDTH(bitmap), height = AT_BITMAP_HEIGHT(bitmap);
+  unsigned planes = AT_BITMAP_PLANES(bitmap);
+  unsigned char *bits = AT_BITMAP_BITS(bitmap);
+  gsize npix = (gsize)width * height;
+  unsigned stride, nch = (planes == 1) ? 1 : 3, ch;
+  gsize nfg = 0, nbg = 0;
+  int bbminx = 0, bbminy = 0, bbmaxx = 0, bbmaxy = 0;
+  gboolean have_bb = FALSE;
+
+  /* Centre = least-squares intersection of the colour-gradient lines.  */
+  double m00 = 0, m01 = 0, m11 = 0, r0 = 0, r1 = 0, cen[2], cx, cy;
+  unsigned ncentre = 0;
+
+  /* Ring colours and the clamped ramp fit.  */
+  double rspan = 0, cc[3] = {0, 0, 0}, co[3] = {0, 0, 0}, dir[3] = {0, 0, 0}, dd = 0;
+  double ncc = 0, nco = 0, a[3] = {0, 0, 0}, b[3] = {0, 0, 0}, bestb = 0, R = 0;
+  guint8 cc1[3], cc2[3];
+  gboolean enough_range = FALSE;
+  at_color bg, c1, c2, marker;
+  at_gradient *grad;
+
+  *grad_out = NULL;
+  if (planes != 1 && planes != 3)
+    return FALSE;
+  if (width < 3 || height < 3 || bits == NULL)
+    return FALSE;
+
+  bg = border_background(bits, width, height, planes);
+
+  /* Count foreground and background and the foreground bounding box.  */
+  for (unsigned y = 0; y < height; y++) {
+    const unsigned char *row = bits + (gsize)y * width * planes;
+    for (unsigned x = 0; x < width; x++) {
+      if (is_foreground(row + (gsize)x * planes, planes, bg)) {
+        nfg++;
+        if (!have_bb) {
+          bbminx = bbmaxx = (int)x;
+          bbminy = bbmaxy = (int)y;
+          have_bb = TRUE;
+        } else {
+          if ((int)x < bbminx)
+            bbminx = (int)x;
+          if ((int)x > bbmaxx)
+            bbmaxx = (int)x;
+          if ((int)y < bbminy)
+            bbminy = (int)y;
+          if ((int)y > bbmaxy)
+            bbmaxy = (int)y;
+        }
+      } else {
+        nbg++;
+      }
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (nfg < GRADIENT_MIN_FG_PIXELS || (double)nfg < GRADIENT_MIN_FG_FRACTION * npix ||
+      (double)nbg < GRADIENT_MIN_BG_FRACTION * npix)
+    return FALSE;
+
+  stride = 1;
+  while (npix / ((gsize)stride * stride) > GRADIENT_MAX_SAMPLES)
+    stride++;
+
+  /* The centre, as the whole-image radial detector finds it, but restricted to
+     interior foreground pixels so the central differences never straddle the
+     region's edge into the background (that step is not part of the gradient
+     and would drag the estimate toward the rim).  */
+  for (unsigned y = stride; y + stride < height; y += stride) {
+    for (unsigned x = stride; x + stride < width; x += stride) {
+      double gx = 0, gy = 0, gmag = 0, inv, ux, uy, w, px = x, py = y;
+      if (!is_interior_fg(bits, width, height, planes, bg, x, y))
+        continue;
+      for (ch = 0; ch < nch; ch++) {
+        unsigned c = planes == 1 ? 0 : ch;
+        const unsigned char *rp = bits + ((gsize)y * width + x) * planes;
+        double ex = (double)rp[c + planes] - rp[c - (ptrdiff_t)planes];
+        double ey = (double)rp[c + (gsize)planes * width] - rp[c - (ptrdiff_t)planes * width];
+        double mag = ex * ex + ey * ey;
+        if (mag > gmag) {
+          gmag = mag;
+          gx = ex;
+          gy = ey;
+        }
+      }
+      if (gmag < 1e-9)
+        continue;
+      inv = 1.0 / sqrt(gmag);
+      ux = gx * inv;
+      uy = gy * inv;
+      w = sqrt(gmag);
+      m00 += w * (1 - ux * ux);
+      m01 += w * (-ux * uy);
+      m11 += w * (1 - uy * uy);
+      r0 += w * ((1 - ux * ux) * px + (-ux * uy) * py);
+      r1 += w * ((-ux * uy) * px + (1 - uy * uy) * py);
+      ncentre++;
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (ncentre < 16)
+    return FALSE;
+  if (!solve2(m00, m01, m11, r0, r1, cen))
+    return FALSE; /* parallel gradients: a linear region, not radial */
+  cx = cen[0];
+  cy = cen[1];
+  /* A radial fill's centre lies inside its region.  */
+  if (cx < bbminx || cx > bbmaxx || cy < bbminy || cy > bbmaxy)
+    return FALSE;
+
+  /* The region's radius, used to normalise radii and as the ramp's outer end:
+     the farthest foreground pixel from the centre.  Detached foreground
+     elsewhere would stretch this out, but the validation below rejects a fit
+     with such content (it is not adjacent to the solid region), and the error
+     gate rejects one whose radius the stray content inflated, so in an accepted
+     fit this is the region's own radius.  */
+  for (unsigned y = 0; y < height; y++) {
+    const unsigned char *row = bits + (gsize)y * width * planes;
+    for (unsigned x = 0; x < width; x++) {
+      if (is_foreground(row + (gsize)x * planes, planes, bg)) {
+        double r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+        if (r > rspan)
+          rspan = r;
+      }
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (rspan < 2)
+    return FALSE;
+
+  /* Inner- and outer-ring mean colours over interior foreground (the
+     background is excluded, unlike the whole-image detector's full-frame
+     rings).  */
+  for (unsigned y = 0; y < height; y += stride) {
+    for (unsigned x = 0; x < width; x += stride) {
+      double r, *acc;
+      const unsigned char *p;
+      if (!is_interior_fg(bits, width, height, planes, bg, x, y))
+        continue;
+      r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / rspan;
+      acc = (r <= 0.12) ? cc : (r >= 0.88) ? co : NULL;
+      if (!acc)
+        continue;
+      p = bits + ((gsize)y * width + x) * planes;
+      for (ch = 0; ch < nch; ch++)
+        acc[ch] += p[planes == 1 ? 0 : ch];
+      if (acc == cc)
+        ncc += 1.0;
+      else
+        nco += 1.0;
+    }
+    if (cancel_after_steps(cancel, width))
+      return FALSE;
+  }
+  if (ncc < 1 || nco < 1)
+    return FALSE;
+  for (ch = 0; ch < nch; ch++) {
+    cc[ch] /= ncc;
+    co[ch] /= nco;
+    dir[ch] = co[ch] - cc[ch];
+    dd += dir[ch] * dir[ch];
+    if (fabs(dir[ch]) >= GRADIENT_MIN_RANGE)
+      enough_range = TRUE;
+  }
+  if (!enough_range || dd < 1e-9)
+    return FALSE;
+
+  /* Fit each channel's colour as a + b*rn (rn = r/rspan) over the interior
+     foreground pixels still interpolating.  The ring colours CC and CO give the
+     centre->rim direction that picks those pixels; CO is NOT used as the rim
+     colour, because a disc whose ramp runs to its boundary has no flat rim and
+     CO would then be a mid-ramp colour, cutting the gradient short of the edge.
+     Instead the ramp is run out to the region's radius R = rspan and the rim
+     stop is read off the fitted line there.  A disc with a genuine flat rim
+     plateau is fit less well by this single ramp and, if its error exceeds the
+     threshold below, falls back to normal tracing rather than being drawn with
+     an overshot rim.  */
+  {
+    double Srr = 0, Sr = 0, Sn = 0, Sv[3] = {0, 0, 0}, Svr[3] = {0, 0, 0};
+    for (unsigned y = 0; y < height; y += stride) {
+      for (unsigned x = 0; x < width; x += stride) {
+        double rn, t = 0;
+        const unsigned char *p;
+        if (!is_interior_fg(bits, width, height, planes, bg, x, y))
+          continue;
+        p = bits + ((gsize)y * width + x) * planes;
+        rn = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / rspan;
+        for (ch = 0; ch < nch; ch++)
+          t += (p[planes == 1 ? 0 : ch] - cc[ch]) * dir[ch];
+        t /= dd;
+        if (t <= 0.05 || t >= 0.95)
+          continue;
+        Srr += rn * rn;
+        Sr += rn;
+        Sn += 1.0;
+        for (ch = 0; ch < nch; ch++) {
+          double v = p[planes == 1 ? 0 : ch];
+          Sv[ch] += v;
+          Svr[ch] += v * rn;
+        }
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+    if (Sn < 6)
+      return FALSE;
+    for (ch = 0; ch < nch; ch++) {
+      double sol[2];
+      if (!solve2(Srr, Sr, Sn, Svr[ch], Sv[ch], sol))
+        return FALSE;
+      b[ch] = sol[0] / rspan;
+      a[ch] = sol[1];
+      if (fabs(b[ch]) > fabs(bestb))
+        bestb = b[ch];
+    }
+    if (fabs(bestb) < 1e-9)
+      return FALSE; /* no real ramp */
+  }
+  R = rspan; /* the region's radius: the ramp runs from the centre to the edge */
+
+  for (ch = 0; ch < nch; ch++) {
+    cc1[ch] = clamp_u8(a[ch]);
+    cc2[ch] = clamp_u8(a[ch] + b[ch] * R);
+  }
+  c1.r = cc1[0];
+  c1.g = cc1[nch == 1 ? 0 : 1];
+  c1.b = cc1[nch == 1 ? 0 : 2];
+  c2.r = cc2[0];
+  c2.g = cc2[nch == 1 ? 0 : 1];
+  c2.b = cc2[nch == 1 ? 0 : 2];
+
+  /* Validate the whole foreground at full density against the EMITTED clamped
+     radial model colour(r) = c1 + min(r/R, 1) (c2 - c1): an interior pixel must
+     lie near its prediction, a boundary pixel near the segment from that
+     prediction to the background.  Interior pixels that stray are foreign
+     content (a face drawn over the sphere); a boundary mostly not blends is a
+     contrasting frame.  Reject either, with the same gates as the linear region
+     detector.  */
+  {
+    double bgc[3] = {bg.r, bg.g, bg.b};
+    double sse[3] = {0, 0, 0};
+    gsize ninterior = 0, nboundary = 0, interior_foreign = 0, boundary_foreign = 0;
+    gsize detached_foreign = 0;
+
+    for (unsigned y = 0; y < height; y++) {
+      const unsigned char *row = bits + (gsize)y * width * planes;
+      for (unsigned x = 0; x < width; x++) {
+        const unsigned char *p = row + (gsize)x * planes;
+        double pred[3], px[3], r, f;
+        if (!is_foreground(p, planes, bg))
+          continue;
+        r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+        f = r / R;
+        if (f > 1)
+          f = 1;
+        for (ch = 0; ch < nch; ch++) {
+          pred[ch] = (double)cc1[ch] + f * ((double)cc2[ch] - cc1[ch]);
+          px[ch] = p[planes == 1 ? 0 : ch];
+        }
+        if (is_interior_fg(bits, width, height, planes, bg, x, y)) {
+          double dmax = 0;
+          ninterior++;
+          for (ch = 0; ch < nch; ch++) {
+            double e = pred[ch] - px[ch];
+            sse[ch] += e * e;
+            if (fabs(e) > dmax)
+              dmax = fabs(e);
+          }
+          if (dmax > GRADIENT_FOREIGN_TOL)
+            interior_foreign++;
+        } else if (!touches_interior_fg(bits, width, height, planes, bg, x, y)) {
+          /* Foreground not touching the solid region: a detached mark, which
+             the hard segmentation would erase.  A thin one is too little area
+             for the fractional boundary test, so count it against the absolute
+             foreign budget, as the interior does.  */
+          detached_foreign++;
+        } else {
+          nboundary++;
+          if (colour_seg_dist(px, pred, bgc, nch) > GRADIENT_BLEND_TOL)
+            boundary_foreign++;
+        }
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+    if (ninterior < 6)
+      return FALSE;
+    for (ch = 0; ch < nch; ch++)
+      if (sqrt(sse[ch] / ninterior) > GRADIENT_MAX_RMS)
+        return FALSE;
+    if (interior_foreign + detached_foreign > GRADIENT_MAX_INTERIOR_FOREIGN)
+      return FALSE;
+    if (nboundary > 0 && (double)boundary_foreign > GRADIENT_MAX_BOUNDARY_FOREIGN * nboundary)
+      return FALSE;
+  }
+
+  /* If the ramp passes within tolerance of the background colour somewhere in
+     [0, 1], the colour-distance classification flags that ring as background
+     and splits the region; leave it to normal tracing (as the linear detector
+     does).  */
+  {
+    guint8 av[3] = {c1.r, c1.g, c1.b}, bv[3] = {c2.r, c2.g, c2.b};
+    guint8 bgc[3] = {bg.r, bg.g, bg.b};
+    double lo = 0.0, hi = 1.0;
+    gboolean straddles = TRUE;
+
+    for (ch = 0; ch < nch; ch++) {
+      double d = (double)bv[ch] - av[ch];
+      if (fabs(d) < 1e-9) {
+        if (abs((int)av[ch] - (int)bgc[ch]) > GRADIENT_BG_TOL) {
+          straddles = FALSE;
+          break;
+        }
+      } else {
+        double t0 = (bgc[ch] - GRADIENT_BG_TOL - av[ch]) / d;
+        double t1 = (bgc[ch] + GRADIENT_BG_TOL - av[ch]) / d;
+        if (t0 > t1) {
+          double tmp = t0;
+          t0 = t1;
+          t1 = tmp;
+        }
+        if (t0 > lo)
+          lo = t0;
+        if (t1 < hi)
+          hi = t1;
+        if (lo > hi) {
+          straddles = FALSE;
+          break;
+        }
+      }
+    }
+    if (straddles)
+      return FALSE;
+  }
+
+  /* The region's flat placeholder colour, distinct from both backgrounds (see
+     detect_foreground_gradient()).  */
+  marker.r = (guint8)(((unsigned)c1.r + c2.r) / 2);
+  marker.g = (guint8)(((unsigned)c1.g + c2.g) / 2);
+  marker.b = (guint8)(((unsigned)c1.b + c2.b) / 2);
+  {
+    unsigned tries = 0;
+    while (tries++ < 256 && ((marker.r == bg.r && marker.g == bg.g && marker.b == bg.b) ||
+                             (avoid_bg != NULL && marker.r == avoid_bg->r &&
+                              marker.g == avoid_bg->g && marker.b == avoid_bg->b))) {
+      marker.r = (guint8)((marker.r + 17u) & 0xffu);
+      if (planes == 1)
+        marker.g = marker.b = marker.r;
+    }
+  }
+
+  /* Hard-segment: a foreground pixel at least half covered by the gradient (by
+     its distance from the background toward the radial prediction there) becomes
+     the marker, the rest the exact background.  */
+  {
+    double bgc[3] = {bg.r, bg.g, bg.b};
+    for (unsigned y = 0; y < height; y++) {
+      unsigned char *row = bits + (gsize)y * width * planes;
+      for (unsigned x = 0; x < width; x++) {
+        unsigned char *p = row + (gsize)x * planes;
+        at_color c = bg;
+        if (is_foreground(p, planes, bg)) {
+          double pred[3], px[3], r = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+          double f = r / R;
+          if (f > 1)
+            f = 1;
+          for (ch = 0; ch < nch; ch++) {
+            pred[ch] = (double)cc1[ch] + f * ((double)cc2[ch] - cc1[ch]);
+            px[ch] = p[planes == 1 ? 0 : ch];
+          }
+          if (coverage(px, pred, bgc, nch) >= GRADIENT_COVERAGE)
+            c = marker;
+        }
+        if (planes == 1) {
+          p[0] = c.r;
+        } else {
+          p[0] = c.r;
+          p[1] = c.g;
+          p[2] = c.b;
+        }
+      }
+      if (cancel_after_steps(cancel, width))
+        return FALSE;
+    }
+  }
+
+  /* Centre into the outline's pixel-edge frame (+0.5, y flipped), as the linear
+     region detector shifts its endpoints; the radius is a length and does not
+     move.  */
+  grad = g_new(at_gradient, 1);
+  grad->type = AT_GRADIENT_RADIAL;
+  grad->radius = (gfloat)R;
+  grad->p1.x = snap(cx + 0.5);
+  grad->p1.y = snap(height - (cy + 0.5));
+  grad->p1.z = 0.0f;
+  grad->p2 = grad->p1; /* focal point at the centre */
   grad->n_stops = 2;
   grad->stops = g_new(at_gradient_stop, 2);
   grad->stops[0].offset = 0.0f;

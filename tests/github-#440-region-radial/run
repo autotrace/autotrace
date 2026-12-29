@@ -1,0 +1,81 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: © 2026 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# -gradients detects a RADIAL gradient confined to part of the image over a flat
+# background -- a shaded sphere, a button highlight, a spotlight on a canvas --
+# and writes that region as one radial-gradient-filled shape over the
+# background, rather than a stack of flat colour bands (issues #440, #602). This
+# is the region-level counterpart of the whole-image radial detector.
+#
+# Made with
+#   magick -size 56x56 radial-gradient:navy-gold g.png
+#   magick -size 56x56 xc:black -fill white -draw "circle 27.5,27.5 27.5,2" m.png
+#   magick g.png m.png -alpha off -compose CopyOpacity -composite d.png
+#   magick -size 96x96 xc:white d.png -geometry +20+20 -composite \
+#     -flatten -alpha off -strip -define png:color-type=2 sphere.png
+#
+# a navy-to-gold radial disc centred on a white canvas.
+
+. "`dirname "$0"`/../functions"
+
+DIR=$1
+
+trace() {
+    autotrace "$@" -output-format svg -output-file $DIR/out.svg
+}
+paths() {
+    grep -c '<path' $DIR/out.svg
+}
+
+# Without the option the disc is a stack of flat bands; with it the disc is one
+# radial-gradient-filled shape over the white background.
+trace -color-count 32 $DIR/sphere.png
+before=`paths`
+trace -gradients -background-color FFFFFF -color-count 32 $DIR/sphere.png
+if ! grep -q '<radialGradient ' $DIR/out.svg; then
+    fail "sphere.png with -gradients: no <radialGradient> in the output"
+fi
+if ! grep -q 'fill:url(#grad' $DIR/out.svg; then
+    fail "sphere.png with -gradients: no outline is filled from the gradient"
+fi
+if [ `paths` -ge "$before" ]; then
+    fail "sphere.png with -gradients: $before path(s) not reduced (`paths`)"
+fi
+# The radial gradient names a centre, a radius and a focal point.
+for attr in 'cx=' 'cy=' 'r=' 'fx=' 'fy='; do
+    if ! grep '<radialGradient ' $DIR/out.svg | grep -q "$attr"; then
+        fail "sphere.png with -gradients: radialGradient has no $attr"
+    fi
+done
+
+# The disc ramps navy -> gold all the way to its edge, so the rim stop (the
+# second one, at offset 1) must be the warm gold, not a navy or mid-ramp colour:
+# the ramp is run out to the region's radius, not cut short at the outer-ring
+# mean (#602 review). Its red must exceed its blue.
+rim=`grep '<stop ' $DIR/out.svg | sed -n '2p' | sed -n 's/.*stop-color="#\([0-9a-fA-F]\{6\}\).*/\1/p'`
+if [ -z "$rim" ]; then
+    fail "sphere.png with -gradients: could not read the rim stop colour"
+fi
+rr=`printf '%d' 0x\`echo $rim | cut -c1-2\``
+rb=`printf '%d' 0x\`echo $rim | cut -c5-6\``
+if [ "$rr" -le "$rb" ]; then
+    fail "sphere.png with -gradients: rim stop #$rim is not the gold edge (red <= blue)"
+fi
+
+# A radial disc with an unrelated mark away from it (a detached line, even one
+# bridged to the disc by a thread of low-coverage pixels) must NOT be taken as
+# one gradient region: the hard segmentation would erase the mark.  Detection
+# falls back to normal tracing, leaving no radial gradient (#602).
+#   ... disc ... -fill '#c8c8c8' -draw "line 106,55 106,72" \
+#     -draw "point 104,63" -draw "point 105,63"  (the last two bridge the line
+#   to the disc through pixels the segmentation discards).
+trace -gradients -background-color FFFFFF -color-count 32 $DIR/detached.png
+if grep -q '<radialGradient ' $DIR/out.svg; then
+    fail "detached.png with -gradients: detached content taken as a gradient region"
+fi
+
+rm -f $DIR/out.svg
+ok
