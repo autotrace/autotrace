@@ -725,6 +725,100 @@ void at_output_opts_free(at_output_opts_type *opts)
   g_free(opts);
 }
 
+/* Per-option accessors for at_output_opts_type (#574).
+
+   These mirror the at_fitting_opts_type accessors above: one getter and one
+   setter per option, so a client can read and write an output option without
+   reaching into the struct, which lets the layout change later (#574) without
+   breaking it.  Every field is a scalar, so each setter just assigns the value
+   (no validation or clamping; the CLI and the writers do that) and each getter
+   returns it.  A NULL opts warns through g_critical and is a no-op (setters) or
+   returns 0/FALSE/the default enum (getters).  */
+
+int at_output_opts_get_dpi(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->dpi;
+}
+
+void at_output_opts_set_dpi(at_output_opts_type *opts, int dpi)
+{
+  g_return_if_fail(opts);
+  opts->dpi = dpi;
+}
+
+gboolean at_output_opts_get_svg_separate_paths(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->svg_separate_paths;
+}
+
+void at_output_opts_set_svg_separate_paths(at_output_opts_type *opts, gboolean svg_separate_paths)
+{
+  g_return_if_fail(opts);
+  opts->svg_separate_paths = svg_separate_paths;
+}
+
+gfloat at_output_opts_get_new_width(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->new_width;
+}
+
+void at_output_opts_set_new_width(at_output_opts_type *opts, gfloat new_width)
+{
+  g_return_if_fail(opts);
+  opts->new_width = new_width;
+}
+
+gfloat at_output_opts_get_new_height(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->new_height;
+}
+
+void at_output_opts_set_new_height(at_output_opts_type *opts, gfloat new_height)
+{
+  g_return_if_fail(opts);
+  opts->new_height = new_height;
+}
+
+at_output_dimension_unit at_output_opts_get_unit(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, AT_UNIT_PX);
+  return opts->unit;
+}
+
+void at_output_opts_set_unit(at_output_opts_type *opts, at_output_dimension_unit unit)
+{
+  g_return_if_fail(opts);
+  opts->unit = unit;
+}
+
+gboolean at_output_opts_get_compress(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->compress;
+}
+
+void at_output_opts_set_compress(at_output_opts_type *opts, gboolean compress)
+{
+  g_return_if_fail(opts);
+  opts->compress = compress;
+}
+
+gboolean at_output_opts_get_dxf_splines(const at_output_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->dxf_splines;
+}
+
+void at_output_opts_set_dxf_splines(at_output_opts_type *opts, gboolean dxf_splines)
+{
+  g_return_if_fail(opts);
+  opts->dxf_splines = dxf_splines;
+}
+
 /* The client's message callback, and whether the reader reported a fatal
    error through it.  */
 typedef struct {

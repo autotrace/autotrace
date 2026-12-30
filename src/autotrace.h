@@ -666,6 +666,29 @@ at_output_opts_type *at_output_opts_new(void);
 at_output_opts_type *at_output_opts_copy(at_output_opts_type *original);
 void at_output_opts_free(at_output_opts_type *opts);
 
+/* Per-option accessors for at_output_opts_type (#574): a getter and a setter
+   for every option, matching the at_fitting_opts_type accessors above, so a
+   client can read and write an output option without depending on the struct's
+   member layout (which lets it change later, #574).  Every option is a scalar,
+   so a setter just stores the value and a getter returns it; neither validates
+   or clamps (the CLI and the writers do that).  A NULL opts warns through
+   g_critical and is a no-op (setters) or returns 0, FALSE or AT_UNIT_PX
+   (getters).  */
+int at_output_opts_get_dpi(const at_output_opts_type *opts);
+void at_output_opts_set_dpi(at_output_opts_type *opts, int dpi);
+gboolean at_output_opts_get_svg_separate_paths(const at_output_opts_type *opts);
+void at_output_opts_set_svg_separate_paths(at_output_opts_type *opts, gboolean svg_separate_paths);
+gfloat at_output_opts_get_new_width(const at_output_opts_type *opts);
+void at_output_opts_set_new_width(at_output_opts_type *opts, gfloat new_width);
+gfloat at_output_opts_get_new_height(const at_output_opts_type *opts);
+void at_output_opts_set_new_height(at_output_opts_type *opts, gfloat new_height);
+at_output_dimension_unit at_output_opts_get_unit(const at_output_opts_type *opts);
+void at_output_opts_set_unit(at_output_opts_type *opts, at_output_dimension_unit unit);
+gboolean at_output_opts_get_compress(const at_output_opts_type *opts);
+void at_output_opts_set_compress(at_output_opts_type *opts, gboolean compress);
+gboolean at_output_opts_get_dxf_splines(const at_output_opts_type *opts);
+void at_output_opts_set_dxf_splines(at_output_opts_type *opts, gboolean dxf_splines);
+
 /* --------------------------------------------------------------------- *
  * Bitmap related
  *
