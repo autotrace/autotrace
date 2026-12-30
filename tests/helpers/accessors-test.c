@@ -21,7 +21,7 @@
    setter and checks that the getter and the struct member both report the new
    value, and that the background_color and palette accessors copy their input,
    free the previous value on overwrite and clear it when given NULL.  It does
-   the same for the at_output_opts_type accessors (every option is a scalar) and
+   the same for the at_output_opts_type and at_input_opts_type accessors and
    checks that the at_color per-component getters return the struct members.  It
    needs no input files. */
 
@@ -338,6 +338,40 @@ int main(void)
 #undef CKO
 
   at_output_opts_free(oo);
+
+  /* Input-option accessors (#574): charcode is a scalar; background_color owns
+     heap memory and must deep-copy, free the previous on overwrite, clear on
+     NULL and survive an aliased getter-to-setter round-trip. */
+  at_input_opts_type *io = at_input_opts_new();
+  at_input_opts_set_charcode(io, 66u);
+  if (at_input_opts_get_charcode(io) != 66u || io->charcode != 66u) {
+    g_printerr("input-opts charcode accessor round-trip failed\n");
+    rc = 1;
+  }
+  at_color *ibc = at_color_new(7, 8, 9);
+  at_input_opts_set_background_color(io, ibc);
+  const at_color *gibc = at_input_opts_get_background_color(io);
+  if (gibc == NULL || gibc == ibc || gibc != io->background_color || gibc->r != 7 || gibc->g != 8 ||
+      gibc->b != 9) {
+    g_printerr("input-opts background_color accessor failed\n");
+    rc = 1;
+  }
+  at_color_free(ibc);
+  at_color *ibc2 = at_color_new(1, 1, 1);
+  at_input_opts_set_background_color(io, ibc2); /* must free the previous copy */
+  at_color_free(ibc2);
+  at_input_opts_set_background_color(io, at_input_opts_get_background_color(io)); /* aliased */
+  const at_color *ribc = at_input_opts_get_background_color(io);
+  if (ribc == NULL || ribc->r != 1 || ribc->g != 1 || ribc->b != 1) {
+    g_printerr("input-opts background_color aliased round-trip corrupted the value\n");
+    rc = 1;
+  }
+  at_input_opts_set_background_color(io, NULL);
+  if (at_input_opts_get_background_color(io) != NULL) {
+    g_printerr("input-opts background_color not cleared by NULL\n");
+    rc = 1;
+  }
+  at_input_opts_free(io);
 
   /* at_color per-component getters (#574): each must return the struct member. */
   at_color *col = at_color_new(12, 34, 56);

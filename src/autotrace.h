@@ -657,6 +657,18 @@ at_input_opts_type *at_input_opts_new(void);
 at_input_opts_type *at_input_opts_copy(at_input_opts_type *original);
 void at_input_opts_free(at_input_opts_type *opts);
 
+/* Per-option accessors for at_input_opts_type (#574), matching the
+   at_fitting_opts_type and at_output_opts_type accessors, so a client can read
+   and write an input option without depending on the struct's member layout
+   (which lets it change later, #574).  A NULL opts warns through g_critical and
+   is a no-op (setters) or returns NULL/0 (getters).  set_background_color
+   deep-copies the colour and clears it when given NULL; the getter returns a
+   pointer owned by opts. */
+const at_color *at_input_opts_get_background_color(const at_input_opts_type *opts);
+void at_input_opts_set_background_color(at_input_opts_type *opts, const at_color *color);
+unsigned int at_input_opts_get_charcode(const at_input_opts_type *opts);
+void at_input_opts_set_charcode(at_input_opts_type *opts, unsigned int charcode);
+
 /* --------------------------------------------------------------------- *
  * Output option related
  *

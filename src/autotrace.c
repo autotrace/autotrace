@@ -700,6 +700,47 @@ void at_input_opts_free(at_input_opts_type *opts)
   g_free(opts);
 }
 
+/* Per-option accessors for at_input_opts_type (#574), matching the
+   at_fitting_opts_type and at_output_opts_type accessors, so a client can read
+   and write an input option without reaching into the struct (which lets the
+   layout change later, #574).  A NULL opts warns through g_critical and is a
+   no-op (setters) or returns NULL/0 (getters).
+
+   background_color owns heap memory: set_background_color deep-copies the
+   colour (NULL clears it) and copies before freeing the previous value, so
+   feeding back the getter's borrowed pointer is safe.  The getter returns a
+   pointer owned by opts. */
+
+const at_color *at_input_opts_get_background_color(const at_input_opts_type *opts)
+{
+  g_return_val_if_fail(opts, NULL);
+  return opts->background_color;
+}
+
+void at_input_opts_set_background_color(at_input_opts_type *opts, const at_color *color)
+{
+  at_color *copy;
+  g_return_if_fail(opts);
+  /* Copy before freeing the previous value: a caller may pass back the pointer
+     get_background_color() returned, which aliases opts->background_color, so
+     freeing first would read freed memory (#574 review). */
+  copy = color ? at_color_copy(color) : NULL;
+  g_free(opts->background_color);
+  opts->background_color = copy;
+}
+
+unsigned int at_input_opts_get_charcode(const at_input_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->charcode;
+}
+
+void at_input_opts_set_charcode(at_input_opts_type *opts, unsigned int charcode)
+{
+  g_return_if_fail(opts);
+  opts->charcode = charcode;
+}
+
 at_output_opts_type *at_output_opts_new(void)
 {
   at_output_opts_type *opts = g_new(at_output_opts_type, 1);
