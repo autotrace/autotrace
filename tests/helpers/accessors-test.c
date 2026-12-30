@@ -9,10 +9,13 @@
    at_bitmap_new_from_data(), traces it, and walks the result with the
    at_splines_* accessor functions, checking each value against the AT_SPLINE_*
    macros that read the struct members directly -- so the accessors are proven
-   to return exactly what a layout-dependent client would read.  It also checks
+   to return exactly what a layout-dependent client would read.  The zero-copy
+   view accessors (#574 stage 2, at_splines_spline_array / _output_gradient) are
+   checked the same way: the borrowed array must be the outline's own data and
+   carry the same count and points as the per-point accessor.  It also checks
    that at_bitmap_new_from_data() copies its input (the source buffer is freed
-   before tracing) and that out-of-range indices return zeroed values rather
-   than crashing.
+   before tracing) and that out-of-range indices return zeroed values (or
+   NULL/0 for the view accessors) rather than crashing.
 
    For the fitting-option accessors (#574) it sets each tunable through its
    setter and checks that the getter and the struct member both report the new
@@ -145,6 +148,30 @@ int main(void)
         }
       }
     }
+
+    /* Zero-copy view (#574 stage 2): the array it returns must have the same
+       count as spline_count and the same points as the per-point accessor, and
+       be the outline's own data (not a copy).  The gradient accessor must match
+       the member (NULL on this flat trace). */
+    unsigned vn = 999;
+    const at_spline_type *va = at_splines_spline_array(sp, i, &vn);
+    if (vn != at_splines_spline_count(sp, i) || va != lst->data) {
+      g_printerr("spline_array disagrees at outline %u\n", i);
+      rc = 1;
+    }
+    for (unsigned j = 0; va && j < vn; j++)
+      for (unsigned k = 0; k < 4; k++) {
+        at_real_coord a = at_splines_spline_point(sp, i, j, k);
+        if (va[j].v[k].x != a.x || va[j].v[k].y != a.y || va[j].v[k].z != a.z ||
+            va[j].degree != at_splines_spline_degree(sp, i, j)) {
+          g_printerr("spline_array value disagrees at %u/%u/%u\n", i, j, k);
+          rc = 1;
+        }
+      }
+    if (at_splines_output_gradient(sp, i) != lst->gradient) {
+      g_printerr("output_gradient disagrees at outline %u\n", i);
+      rc = 1;
+    }
   }
 
   /* Out-of-range indices return zeroed values, not a crash. */
@@ -152,6 +179,16 @@ int main(void)
   if (oob.x != 0.0f || oob.y != 0.0f || oob.z != 0.0f || at_splines_spline_count(sp, 9999) != 0 ||
       at_splines_spline_degree(sp, 9999, 0) != 0 || at_splines_output_is_open(sp, 9999) != FALSE) {
     g_printerr("out-of-range access did not return a zeroed value\n");
+    rc = 1;
+  }
+
+  /* The view accessors (#574 stage 2) reject an out-of-range outline the same
+     way: NULL with *count 0, and a NULL count out-parameter is tolerated. */
+  unsigned oobn = 999;
+  if (at_splines_spline_array(sp, 9999, &oobn) != NULL || oobn != 0 ||
+      at_splines_spline_array(sp, 9999, NULL) != NULL ||
+      at_splines_output_gradient(sp, 9999) != NULL) {
+    g_printerr("out-of-range view access did not return NULL/0\n");
     rc = 1;
   }
 

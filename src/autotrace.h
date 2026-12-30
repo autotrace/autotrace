@@ -850,6 +850,26 @@ at_polynomial_degree at_splines_spline_degree(const at_splines_type *splines, un
 at_real_coord at_splines_spline_point(const at_splines_type *splines, unsigned outline,
                                       unsigned spline, unsigned point);
 
+/* --- Zero-copy read-back view (issue #574, stage 2) ------------------------
+ *
+ * at_splines_spline_point copies one point per call; these hand back a borrowed
+ * read-only pointer to an outline's own contiguous spline array, and to its
+ * gradient fill, so a client walks a large result with no per-point call or
+ * copy.  The pointer is owned by SPLINES, valid until at_splines_free, and must
+ * not be modified or freed.  It reads through the at_spline_type and at_gradient
+ * value types, so making the structs opaque (#574) keeps those leaf value types
+ * public and layout-frozen and makes only the container structs opaque. */
+
+/* The array of COUNT splines of outline OUTLINE (NULL, *COUNT 0, if OUTLINE is
+   out of range or empty).  COUNT may be NULL.  Equivalent to reading each point
+   with at_splines_spline_point but without the per-point call. */
+const at_spline_type *at_splines_spline_array(const at_splines_type *splines, unsigned outline,
+                                              unsigned *count);
+
+/* The gradient fill of OUTLINE (#440), or NULL for a flat colour fill (see
+   at_splines_output_color) or an out-of-range OUTLINE. */
+const at_gradient *at_splines_output_gradient(const at_splines_type *splines, unsigned outline);
+
 /* The same as at_bitmap_read, at_splines_new_full and at_splines_write,
    but they report a failure through ERROR, in the AT_ERROR domain, as
    GLib functions do (issue #345).  ERROR may be NULL; if it isn't, *ERROR
