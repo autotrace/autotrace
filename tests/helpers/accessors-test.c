@@ -4,15 +4,21 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 
-/* Unit test for the layout-independent C accessors (issue #566), run by
-   "make check" via tests/other-accessors/run.  It builds a bitmap with
+/* Unit test for the layout-independent C accessors (issues #566 and #574), run
+   by "make check" via tests/other-accessors/run.  It builds a bitmap with
    at_bitmap_new_from_data(), traces it, and walks the result with the
    at_splines_* accessor functions, checking each value against the AT_SPLINE_*
    macros that read the struct members directly -- so the accessors are proven
    to return exactly what a layout-dependent client would read.  It also checks
    that at_bitmap_new_from_data() copies its input (the source buffer is freed
    before tracing) and that out-of-range indices return zeroed values rather
-   than crashing.  It needs no input files. */
+   than crashing.
+
+   For the fitting-option accessors (#574) it sets each tunable through its
+   setter and checks that the getter and the struct member both report the new
+   value, and that the background_color and palette accessors copy their input,
+   free the previous value on overwrite and clear it when given NULL.  It needs
+   no input files. */
 
 #include "autotrace.h"
 #include "output.h"
@@ -148,6 +154,126 @@ int main(void)
   }
 
   at_splines_free(sp);
+
+  /* Fitting-option accessors (#574).  Each setter must store exactly what a
+     member assignment would, so set a distinct value through the setter and
+     check that both the getter and the struct member report it.  The float
+     values are all exactly representable, so they round-trip bit-for-bit and an
+     exact comparison is correct. */
+  at_fitting_opts_type *fo = at_fitting_opts_new();
+
+#define CK(field, val)                                                                             \
+  do {                                                                                             \
+    at_fitting_opts_set_##field(fo, (val));                                                        \
+    if (at_fitting_opts_get_##field(fo) != (val) || fo->field != (val)) {                          \
+      g_printerr("fitting-opts accessor round-trip failed: %s\n", #field);                         \
+      rc = 1;                                                                                      \
+    }                                                                                              \
+  } while (0)
+
+  CK(charcode, 65u);
+  CK(color_count, 8u);
+  CK(corner_surround, 5u);
+  CK(filter_iterations, 7u);
+  CK(tangent_surround, 2u);
+  CK(despeckle_level, 3u);
+  CK(adaptive_threshold_window, 17u);
+  CK(watershed_detail, 200u);
+  CK(watershed_min_area, 9u);
+  CK(corner_always_threshold, 55.0f);
+  CK(corner_threshold, 95.0f);
+  CK(error_threshold, 1.5f);
+  CK(line_reversion_threshold, 0.0625f);
+  CK(line_threshold, 1.25f);
+  CK(despeckle_tightness, 3.5f);
+  CK(noise_removal, 0.875f);
+  CK(smoothness, 2.0f);
+  CK(width_weight_factor, 0.5f);
+  CK(adaptive_threshold_sensitivity, 12.0f);
+  CK(simplify_tolerance, 0.75f);
+  CK(remove_adjacent_corners, TRUE);
+  CK(centerline, TRUE);
+  CK(centerline_clean, TRUE);
+  CK(preserve_width, TRUE);
+  CK(snap_antialiasing, TRUE);
+  CK(keep_knees, TRUE);
+  CK(subpixel_edges, TRUE);
+  CK(restore_corners, TRUE);
+  CK(gradients, TRUE);
+  CK(recognize_lines, TRUE);
+  CK(recognize_arcs, TRUE);
+  CK(adaptive_threshold, TRUE);
+  CK(watershed, TRUE);
+  CK(deblock, TRUE);
+  CK(centerline_method, AT_CENTERLINE_CAT);
+  CK(color_space, AT_COLOR_SPACE_OKLAB);
+#undef CK
+
+  /* background_color: the setter deep-copies, so a freed or stack source stays
+     valid; overwriting frees the previous (valgrind checks); NULL clears. */
+  at_color *bc = at_color_new(1, 2, 3);
+  at_fitting_opts_set_background_color(fo, bc);
+  const at_color *gbc = at_fitting_opts_get_background_color(fo);
+  if (gbc == NULL || gbc == bc || gbc != fo->background_color || gbc->r != 1 || gbc->g != 2 ||
+      gbc->b != 3) {
+    g_printerr("background_color accessor failed\n");
+    rc = 1;
+  }
+  at_color_free(bc);
+  at_color *bc2 = at_color_new(9, 9, 9);
+  at_fitting_opts_set_background_color(fo, bc2); /* must free the previous copy */
+  at_color_free(bc2);
+  at_fitting_opts_set_background_color(fo, NULL);
+  if (at_fitting_opts_get_background_color(fo) != NULL) {
+    g_printerr("background_color not cleared by NULL\n");
+    rc = 1;
+  }
+
+  /* palette: the setter copies the array; get reports the count; overwriting
+     frees the previous; NULL or a zero count clears. */
+  at_color pal[3] = {{10, 20, 30}, {40, 50, 60}, {70, 80, 90}};
+  at_fitting_opts_set_palette(fo, pal, 3);
+  unsigned int pc = 0;
+  const at_color *gp = at_fitting_opts_get_palette(fo, &pc);
+  if (gp == NULL || gp == pal || gp != fo->palette || pc != 3 || fo->palette_count != 3 ||
+      gp[1].r != 40 || gp[1].g != 50 || gp[1].b != 60) {
+    g_printerr("palette accessor failed\n");
+    rc = 1;
+  }
+  (void)at_fitting_opts_get_palette(fo, NULL); /* NULL count tolerated */
+  at_fitting_opts_set_palette(fo, pal, 1);     /* overwrite frees the previous */
+  at_fitting_opts_set_palette(fo, NULL, 0);    /* clear */
+  if (at_fitting_opts_get_palette(fo, &pc) != NULL || pc != 0) {
+    g_printerr("palette not cleared\n");
+    rc = 1;
+  }
+
+  /* Aliasing: feeding a getter's borrowed result straight back into the setter
+     must copy before freeing the previous value, not use-after-free (#574
+     review).  valgrind/ASan proves there is no freed read; the value must also
+     survive intact. */
+  at_color *abc = at_color_new(5, 6, 7);
+  at_fitting_opts_set_background_color(fo, abc);
+  at_color_free(abc);
+  at_fitting_opts_set_background_color(fo, at_fitting_opts_get_background_color(fo));
+  const at_color *rbc = at_fitting_opts_get_background_color(fo);
+  if (rbc == NULL || rbc->r != 5 || rbc->g != 6 || rbc->b != 7) {
+    g_printerr("background_color aliased round-trip corrupted the value\n");
+    rc = 1;
+  }
+
+  at_color apal[2] = {{11, 22, 33}, {44, 55, 66}};
+  at_fitting_opts_set_palette(fo, apal, 2);
+  at_fitting_opts_set_palette(fo, at_fitting_opts_get_palette(fo, NULL), 2);
+  unsigned int rc2 = 0;
+  const at_color *rpal = at_fitting_opts_get_palette(fo, &rc2);
+  if (rpal == NULL || rc2 != 2 || rpal[0].r != 11 || rpal[0].g != 22 || rpal[0].b != 33 ||
+      rpal[1].r != 44 || rpal[1].g != 55 || rpal[1].b != 66) {
+    g_printerr("palette aliased round-trip corrupted the value\n");
+    rc = 1;
+  }
+
+  at_fitting_opts_free(fo);
   at_fitting_opts_free(opts);
   at_bitmap_free(bm);
   return rc;

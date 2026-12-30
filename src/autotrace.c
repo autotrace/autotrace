@@ -83,6 +83,508 @@ void at_fitting_opts_free(at_fitting_opts_type *opts)
   g_free(opts);
 }
 
+/* Per-option accessors for at_fitting_opts_type (#574).
+
+   A plain-C client has always set a tunable by assigning the struct member
+   (opts->color_count = 8).  That makes the member layout part of the ABI, so a
+   future release cannot add or reorder a field without breaking such clients.
+   These getters and setters, one per tunable, let a client avoid the layout --
+   the same decoupling #566 gave at_bitmap and the trace result -- so the
+   structs can later become opaque (#574) without another break.
+
+   Each setter stores the value exactly as a direct assignment would: the value
+   is not validated or clamped (the CLI and the trace do that), so these are a
+   drop-in for member access.  A NULL opts warns through g_critical and is a
+   no-op (setters) or returns 0/FALSE/the default enum (getters).
+
+   background_color and palette own heap memory, so their accessors copy:
+   set_background_color deep-copies the colour (NULL clears it) and
+   set_palette copies the array (NULL or a zero count clears it).  The getters
+   return a borrowed pointer owned by opts; get_palette reports the entry count
+   through its out-parameter (there is no separate palette_count setter, as the
+   count and the array must change together).  */
+
+const at_color *at_fitting_opts_get_background_color(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, NULL);
+  return opts->background_color;
+}
+
+void at_fitting_opts_set_background_color(at_fitting_opts_type *opts, const at_color *color)
+{
+  at_color *copy;
+  g_return_if_fail(opts);
+  /* Copy before freeing the previous value: a caller may pass back the pointer
+     get_background_color() returned, which aliases opts->background_color, so
+     freeing first would read freed memory (#574 review). */
+  copy = color ? at_color_copy(color) : NULL;
+  g_free(opts->background_color);
+  opts->background_color = copy;
+}
+
+const at_color *at_fitting_opts_get_palette(const at_fitting_opts_type *opts, unsigned int *count)
+{
+  g_return_val_if_fail(opts, NULL);
+  if (count)
+    *count = opts->palette_count;
+  return opts->palette;
+}
+
+void at_fitting_opts_set_palette(at_fitting_opts_type *opts, const at_color *colors,
+                                 unsigned int count)
+{
+  at_color *copy = NULL;
+  g_return_if_fail(opts);
+  /* Copy before freeing the previous palette: a caller may pass back the array
+     get_palette() returned, which aliases opts->palette, so freeing first would
+     read freed memory (#574 review). */
+  if (colors && count)
+    copy = g_memdup2(colors, (gsize)count * sizeof(at_color));
+  g_free(opts->palette);
+  opts->palette = copy;
+  opts->palette_count = copy ? count : 0;
+}
+
+unsigned int at_fitting_opts_get_charcode(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->charcode;
+}
+
+void at_fitting_opts_set_charcode(at_fitting_opts_type *opts, unsigned int charcode)
+{
+  g_return_if_fail(opts);
+  opts->charcode = charcode;
+}
+
+unsigned int at_fitting_opts_get_color_count(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->color_count;
+}
+
+void at_fitting_opts_set_color_count(at_fitting_opts_type *opts, unsigned int color_count)
+{
+  g_return_if_fail(opts);
+  opts->color_count = color_count;
+}
+
+unsigned int at_fitting_opts_get_corner_surround(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->corner_surround;
+}
+
+void at_fitting_opts_set_corner_surround(at_fitting_opts_type *opts, unsigned int corner_surround)
+{
+  g_return_if_fail(opts);
+  opts->corner_surround = corner_surround;
+}
+
+unsigned int at_fitting_opts_get_filter_iterations(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->filter_iterations;
+}
+
+void at_fitting_opts_set_filter_iterations(at_fitting_opts_type *opts,
+                                           unsigned int filter_iterations)
+{
+  g_return_if_fail(opts);
+  opts->filter_iterations = filter_iterations;
+}
+
+unsigned int at_fitting_opts_get_tangent_surround(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->tangent_surround;
+}
+
+void at_fitting_opts_set_tangent_surround(at_fitting_opts_type *opts, unsigned int tangent_surround)
+{
+  g_return_if_fail(opts);
+  opts->tangent_surround = tangent_surround;
+}
+
+unsigned int at_fitting_opts_get_despeckle_level(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->despeckle_level;
+}
+
+void at_fitting_opts_set_despeckle_level(at_fitting_opts_type *opts, unsigned int despeckle_level)
+{
+  g_return_if_fail(opts);
+  opts->despeckle_level = despeckle_level;
+}
+
+unsigned int at_fitting_opts_get_adaptive_threshold_window(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->adaptive_threshold_window;
+}
+
+void at_fitting_opts_set_adaptive_threshold_window(at_fitting_opts_type *opts,
+                                                   unsigned int adaptive_threshold_window)
+{
+  g_return_if_fail(opts);
+  opts->adaptive_threshold_window = adaptive_threshold_window;
+}
+
+unsigned int at_fitting_opts_get_watershed_detail(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->watershed_detail;
+}
+
+void at_fitting_opts_set_watershed_detail(at_fitting_opts_type *opts, unsigned int watershed_detail)
+{
+  g_return_if_fail(opts);
+  opts->watershed_detail = watershed_detail;
+}
+
+unsigned int at_fitting_opts_get_watershed_min_area(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->watershed_min_area;
+}
+
+void at_fitting_opts_set_watershed_min_area(at_fitting_opts_type *opts,
+                                            unsigned int watershed_min_area)
+{
+  g_return_if_fail(opts);
+  opts->watershed_min_area = watershed_min_area;
+}
+
+gfloat at_fitting_opts_get_corner_always_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->corner_always_threshold;
+}
+
+void at_fitting_opts_set_corner_always_threshold(at_fitting_opts_type *opts,
+                                                 gfloat corner_always_threshold)
+{
+  g_return_if_fail(opts);
+  opts->corner_always_threshold = corner_always_threshold;
+}
+
+gfloat at_fitting_opts_get_corner_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->corner_threshold;
+}
+
+void at_fitting_opts_set_corner_threshold(at_fitting_opts_type *opts, gfloat corner_threshold)
+{
+  g_return_if_fail(opts);
+  opts->corner_threshold = corner_threshold;
+}
+
+gfloat at_fitting_opts_get_error_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->error_threshold;
+}
+
+void at_fitting_opts_set_error_threshold(at_fitting_opts_type *opts, gfloat error_threshold)
+{
+  g_return_if_fail(opts);
+  opts->error_threshold = error_threshold;
+}
+
+gfloat at_fitting_opts_get_line_reversion_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->line_reversion_threshold;
+}
+
+void at_fitting_opts_set_line_reversion_threshold(at_fitting_opts_type *opts,
+                                                  gfloat line_reversion_threshold)
+{
+  g_return_if_fail(opts);
+  opts->line_reversion_threshold = line_reversion_threshold;
+}
+
+gfloat at_fitting_opts_get_line_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->line_threshold;
+}
+
+void at_fitting_opts_set_line_threshold(at_fitting_opts_type *opts, gfloat line_threshold)
+{
+  g_return_if_fail(opts);
+  opts->line_threshold = line_threshold;
+}
+
+gfloat at_fitting_opts_get_despeckle_tightness(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->despeckle_tightness;
+}
+
+void at_fitting_opts_set_despeckle_tightness(at_fitting_opts_type *opts, gfloat despeckle_tightness)
+{
+  g_return_if_fail(opts);
+  opts->despeckle_tightness = despeckle_tightness;
+}
+
+gfloat at_fitting_opts_get_noise_removal(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->noise_removal;
+}
+
+void at_fitting_opts_set_noise_removal(at_fitting_opts_type *opts, gfloat noise_removal)
+{
+  g_return_if_fail(opts);
+  opts->noise_removal = noise_removal;
+}
+
+gfloat at_fitting_opts_get_smoothness(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->smoothness;
+}
+
+void at_fitting_opts_set_smoothness(at_fitting_opts_type *opts, gfloat smoothness)
+{
+  g_return_if_fail(opts);
+  opts->smoothness = smoothness;
+}
+
+gfloat at_fitting_opts_get_width_weight_factor(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->width_weight_factor;
+}
+
+void at_fitting_opts_set_width_weight_factor(at_fitting_opts_type *opts, gfloat width_weight_factor)
+{
+  g_return_if_fail(opts);
+  opts->width_weight_factor = width_weight_factor;
+}
+
+gfloat at_fitting_opts_get_adaptive_threshold_sensitivity(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->adaptive_threshold_sensitivity;
+}
+
+void at_fitting_opts_set_adaptive_threshold_sensitivity(at_fitting_opts_type *opts,
+                                                        gfloat adaptive_threshold_sensitivity)
+{
+  g_return_if_fail(opts);
+  opts->adaptive_threshold_sensitivity = adaptive_threshold_sensitivity;
+}
+
+gfloat at_fitting_opts_get_simplify_tolerance(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, 0);
+  return opts->simplify_tolerance;
+}
+
+void at_fitting_opts_set_simplify_tolerance(at_fitting_opts_type *opts, gfloat simplify_tolerance)
+{
+  g_return_if_fail(opts);
+  opts->simplify_tolerance = simplify_tolerance;
+}
+
+gboolean at_fitting_opts_get_remove_adjacent_corners(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->remove_adjacent_corners;
+}
+
+void at_fitting_opts_set_remove_adjacent_corners(at_fitting_opts_type *opts,
+                                                 gboolean remove_adjacent_corners)
+{
+  g_return_if_fail(opts);
+  opts->remove_adjacent_corners = remove_adjacent_corners;
+}
+
+gboolean at_fitting_opts_get_centerline(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->centerline;
+}
+
+void at_fitting_opts_set_centerline(at_fitting_opts_type *opts, gboolean centerline)
+{
+  g_return_if_fail(opts);
+  opts->centerline = centerline;
+}
+
+gboolean at_fitting_opts_get_centerline_clean(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->centerline_clean;
+}
+
+void at_fitting_opts_set_centerline_clean(at_fitting_opts_type *opts, gboolean centerline_clean)
+{
+  g_return_if_fail(opts);
+  opts->centerline_clean = centerline_clean;
+}
+
+gboolean at_fitting_opts_get_preserve_width(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->preserve_width;
+}
+
+void at_fitting_opts_set_preserve_width(at_fitting_opts_type *opts, gboolean preserve_width)
+{
+  g_return_if_fail(opts);
+  opts->preserve_width = preserve_width;
+}
+
+gboolean at_fitting_opts_get_snap_antialiasing(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->snap_antialiasing;
+}
+
+void at_fitting_opts_set_snap_antialiasing(at_fitting_opts_type *opts, gboolean snap_antialiasing)
+{
+  g_return_if_fail(opts);
+  opts->snap_antialiasing = snap_antialiasing;
+}
+
+gboolean at_fitting_opts_get_keep_knees(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->keep_knees;
+}
+
+void at_fitting_opts_set_keep_knees(at_fitting_opts_type *opts, gboolean keep_knees)
+{
+  g_return_if_fail(opts);
+  opts->keep_knees = keep_knees;
+}
+
+gboolean at_fitting_opts_get_subpixel_edges(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->subpixel_edges;
+}
+
+void at_fitting_opts_set_subpixel_edges(at_fitting_opts_type *opts, gboolean subpixel_edges)
+{
+  g_return_if_fail(opts);
+  opts->subpixel_edges = subpixel_edges;
+}
+
+gboolean at_fitting_opts_get_restore_corners(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->restore_corners;
+}
+
+void at_fitting_opts_set_restore_corners(at_fitting_opts_type *opts, gboolean restore_corners)
+{
+  g_return_if_fail(opts);
+  opts->restore_corners = restore_corners;
+}
+
+gboolean at_fitting_opts_get_gradients(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->gradients;
+}
+
+void at_fitting_opts_set_gradients(at_fitting_opts_type *opts, gboolean gradients)
+{
+  g_return_if_fail(opts);
+  opts->gradients = gradients;
+}
+
+gboolean at_fitting_opts_get_recognize_lines(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->recognize_lines;
+}
+
+void at_fitting_opts_set_recognize_lines(at_fitting_opts_type *opts, gboolean recognize_lines)
+{
+  g_return_if_fail(opts);
+  opts->recognize_lines = recognize_lines;
+}
+
+gboolean at_fitting_opts_get_recognize_arcs(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->recognize_arcs;
+}
+
+void at_fitting_opts_set_recognize_arcs(at_fitting_opts_type *opts, gboolean recognize_arcs)
+{
+  g_return_if_fail(opts);
+  opts->recognize_arcs = recognize_arcs;
+}
+
+gboolean at_fitting_opts_get_adaptive_threshold(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->adaptive_threshold;
+}
+
+void at_fitting_opts_set_adaptive_threshold(at_fitting_opts_type *opts, gboolean adaptive_threshold)
+{
+  g_return_if_fail(opts);
+  opts->adaptive_threshold = adaptive_threshold;
+}
+
+gboolean at_fitting_opts_get_watershed(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->watershed;
+}
+
+void at_fitting_opts_set_watershed(at_fitting_opts_type *opts, gboolean watershed)
+{
+  g_return_if_fail(opts);
+  opts->watershed = watershed;
+}
+
+gboolean at_fitting_opts_get_deblock(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->deblock;
+}
+
+void at_fitting_opts_set_deblock(at_fitting_opts_type *opts, gboolean deblock)
+{
+  g_return_if_fail(opts);
+  opts->deblock = deblock;
+}
+
+at_centerline_method at_fitting_opts_get_centerline_method(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, AT_CENTERLINE_ROSENFELD);
+  return opts->centerline_method;
+}
+
+void at_fitting_opts_set_centerline_method(at_fitting_opts_type *opts,
+                                           at_centerline_method centerline_method)
+{
+  g_return_if_fail(opts);
+  opts->centerline_method = centerline_method;
+}
+
+at_color_space at_fitting_opts_get_color_space(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, AT_COLOR_SPACE_RGB);
+  return opts->color_space;
+}
+
+void at_fitting_opts_set_color_space(at_fitting_opts_type *opts, at_color_space color_space)
+{
+  g_return_if_fail(opts);
+  opts->color_space = color_space;
+}
+
 /* Presets (issue #343).  Each sets only the options it names; the rest
    keep their defaults.  The values were chosen with the trace-quality
    corpus (tests/corpus); see the pull request that added them.  */
