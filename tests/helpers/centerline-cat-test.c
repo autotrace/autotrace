@@ -19,7 +19,14 @@
    background, outside the shape.  The merge must therefore leave a cyclic fan
    uncollapsed, keeping the axis in the ring material.  This checks that no axis
    point falls inside the hole.  Exits non-zero on failure.  Everything is
-   generated here. */
+   generated here.
+
+   After the pixel-level cases it runs the whole at_splines_new() trace on a
+   horizontal bar (issue #614), reading the result through the public
+   at_splines_* accessors, to guard two end-to-end behaviours: the axis runs
+   along the bar's long side rather than its diagonal (the #546 midline fix),
+   and with preserve_width the control points carry a non-zero, roughly uniform
+   stroke width (CAT + -preserve-width, #612). */
 
 #include <glib.h>
 #include <math.h>
@@ -173,6 +180,97 @@ int main(void)
     free_pixel_outline_list(&paxis);
   }
   at_bitmap_free(pg);
+
+  /* End-to-end trace checks (issue #614): the cases above drive only
+     find_centerline_pixels_cat(); these run the whole at_splines_new() trace
+     with centerline_method = CAT and read the result through the public
+     accessors, to guard two behaviours the pixel-level checks can't see.
+
+     A horizontal bar: content x in [20, 200), y in [22, 38) -- 180 px long,
+     16 px tall.  Its CAT centerline must run along the long axis (the #546
+     midline fix); a regression to the elongated-rectangle diagonal would make
+     the axis span the full 16 px height instead of staying near y = 30. */
+#define BAR_W 220
+#define BAR_H 60
+  autotrace_init();
+  at_bitmap *bar = at_bitmap_new(BAR_W, BAR_H, 3);
+  memset(bar->bitmap, 0xff, (gsize)BAR_W * BAR_H * 3);
+  for (int row = 22; row < 38; row++)
+    for (int col = 20; col < 200; col++) {
+      unsigned char *p = bar->bitmap + ((gsize)row * BAR_W + col) * 3;
+      p[0] = p[1] = p[2] = 0;
+    }
+
+  at_fitting_opts_type *fo = at_fitting_opts_new();
+  at_fitting_opts_set_background_color(fo, &white);
+  at_fitting_opts_set_color_count(fo, 2);
+  at_fitting_opts_set_centerline(fo, TRUE);
+  at_fitting_opts_set_centerline_method(fo, AT_CENTERLINE_CAT);
+
+  at_bitmap *bar1 = at_bitmap_copy(bar); /* at_splines_new modifies the bitmap */
+  at_splines_type *sp = at_splines_new(bar1, fo, NULL, NULL);
+  CHECK(sp != NULL, "bar: CAT trace returned NULL");
+  if (sp != NULL) {
+    unsigned no = at_splines_output_count(sp);
+    CHECK(no > 0, "bar: CAT trace produced no outline");
+    double xmin = 1e9, xmax = -1e9, ymin = 1e9, ymax = -1e9;
+    for (unsigned i = 0; i < no; i++)
+      for (unsigned j = 0; j < at_splines_spline_count(sp, i); j++)
+        for (unsigned k = 0; k < 4; k++) {
+          at_real_coord c = at_splines_spline_point(sp, i, j, k);
+          if (c.x < xmin)
+            xmin = c.x;
+          if (c.x > xmax)
+            xmax = c.x;
+          if (c.y < ymin)
+            ymin = c.y;
+          if (c.y > ymax)
+            ymax = c.y;
+        }
+    /* Runs the length of the bar, hugging the midline: wide in x, thin in y.
+       The diagonal regression would make the y-extent ~ the 16 px height. */
+    CHECK(xmax - xmin > 100.0, "bar: axis too short in x (%.1f), not along the long side",
+          xmax - xmin);
+    CHECK(ymax - ymin < 8.0, "bar: axis spans %.1f px in y -- diagonal, not the midline (#546)",
+          ymax - ymin);
+    at_splines_free(sp);
+  }
+  at_bitmap_free(bar1);
+
+  /* The same bar with preserve_width: the control points must carry a non-zero,
+     roughly uniform stroke width (#612 -- CAT reuses the distance-map width the
+     fitter samples).  A width of zero would mean none was carried. */
+  at_fitting_opts_set_preserve_width(fo, TRUE);
+  at_bitmap *bar2 = at_bitmap_copy(bar);
+  at_splines_type *spw = at_splines_new(bar2, fo, NULL, NULL);
+  CHECK(spw != NULL, "bar+preserve-width: CAT trace returned NULL");
+  if (spw != NULL) {
+    double wmin = 1e9, wmax = -1e9;
+    int wn = 0;
+    for (unsigned i = 0; i < at_splines_output_count(spw); i++)
+      for (unsigned j = 0; j < at_splines_spline_count(spw, i); j++)
+        for (unsigned k = 0; k < 4; k++) {
+          float z = at_splines_spline_point(spw, i, j, k).z;
+          if (z != 0.0f) {
+            if (z < wmin)
+              wmin = z;
+            if (z > wmax)
+              wmax = z;
+            wn++;
+          }
+        }
+    CHECK(wn > 0, "bar+preserve-width: no stroke width carried on any control point (#612)");
+    /* A uniform 16 px bar: the width must not vary wildly along it. */
+    if (wn > 0)
+      CHECK(wmax - wmin < 0.25 * wmax,
+            "bar+preserve-width: width varies on a uniform bar (min %.1f, max %.1f)", wmin, wmax);
+    at_splines_free(spw);
+  }
+  at_bitmap_free(bar2);
+  at_fitting_opts_free(fo);
+  at_bitmap_free(bar);
+#undef BAR_W
+#undef BAR_H
 
   if (fails) {
     printf("centerline-cat-test: %d FAILED\n", fails);
