@@ -1778,6 +1778,51 @@ at_real_coord at_splines_spline_point(const at_splines_type *splines, unsigned o
   return o->data[spline].v[point];
 }
 
+/* --- Zero-copy read-back view (issue #574, stage 2) ------------------------
+ *
+ * at_splines_spline_point() above copies one control point per call, so a
+ * client that walks every point of a large trace pays a function call per
+ * point.  These hand back a borrowed, read-only pointer to an outline's own
+ * contiguous spline array (and, separately, to its gradient fill), so a client
+ * iterates in a tight loop with no per-point call and no copy.
+ *
+ * The pointer is owned by SPLINES and is valid until at_splines_free().  The
+ * client must not modify or free it.  Reading through it uses the at_spline_type
+ * and at_gradient value types (and at_real_coord, at_color), so the plan to make
+ * the public structs opaque (#574) keeps those small leaf value types public and
+ * layout-frozen, and makes only the *container* structs (at_splines_type,
+ * at_spline_list_type) opaque -- which these accessors already hide. */
+
+/* The outline's array of COUNT splines, or NULL with *COUNT 0 when OUTLINE is
+   out of range or the outline is empty.  COUNT may be NULL. */
+const at_spline_type *at_splines_spline_array(const at_splines_type *splines, unsigned outline,
+                                              unsigned *count)
+{
+  const at_spline_list_type *o;
+
+  if (count)
+    *count = 0;
+  g_return_val_if_fail(splines != NULL, NULL);
+  o = at_output_at(splines, outline);
+  if (o == NULL || o->length == 0)
+    return NULL;
+  if (count)
+    *count = o->length;
+  return o->data;
+}
+
+/* The gradient fill of OUTLINE, or NULL when the outline is filled with a flat
+   colour (at_splines_output_color) or OUTLINE is out of range.  The #440 writers
+   read it to emit a gradient; #566 exposed no way to see it. */
+const at_gradient *at_splines_output_gradient(const at_splines_type *splines, unsigned outline)
+{
+  const at_spline_list_type *o;
+
+  g_return_val_if_fail(splines != NULL, NULL);
+  o = at_output_at(splines, outline);
+  return o ? o->gradient : NULL;
+}
+
 const char *at_version(gboolean long_format)
 {
   if (long_format)
