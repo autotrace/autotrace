@@ -79,6 +79,30 @@ void at_color_set(at_color *c, unsigned char r, unsigned char g, unsigned char b
   c->b = b;
 }
 
+/* Per-component getters (#574).  at_color_new, at_color_set and at_color_copy
+   already let a client write a colour without touching the members; these
+   complete the pair for reading, so a client need not reach into the struct at
+   all, which lets its layout change later (#574) without breaking it.  A NULL
+   colour warns through g_critical and returns 0.  */
+
+unsigned char at_color_get_r(const at_color *color)
+{
+  g_return_val_if_fail(color, 0);
+  return color->r;
+}
+
+unsigned char at_color_get_g(const at_color *color)
+{
+  g_return_val_if_fail(color, 0);
+  return color->g;
+}
+
+unsigned char at_color_get_b(const at_color *color)
+{
+  g_return_val_if_fail(color, 0);
+  return color->b;
+}
+
 unsigned char at_color_luminance(const at_color *color)
 {
   return ((unsigned char)((color->r) * 0.30 + (color->g) * 0.59 + (color->b) * 0.11 + 0.5));

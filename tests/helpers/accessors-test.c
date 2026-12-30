@@ -17,8 +17,10 @@
    For the fitting-option accessors (#574) it sets each tunable through its
    setter and checks that the getter and the struct member both report the new
    value, and that the background_color and palette accessors copy their input,
-   free the previous value on overwrite and clear it when given NULL.  It needs
-   no input files. */
+   free the previous value on overwrite and clear it when given NULL.  It does
+   the same for the at_output_opts_type accessors (every option is a scalar) and
+   checks that the at_color per-component getters return the struct members.  It
+   needs no input files. */
 
 #include "autotrace.h"
 #include "output.h"
@@ -274,6 +276,41 @@ int main(void)
   }
 
   at_fitting_opts_free(fo);
+
+  /* Output-option accessors (#574).  Every option is a scalar, so the same
+     round-trip check applies: set a distinct value, then require the getter and
+     the struct member to agree.  The floats are exactly representable. */
+  at_output_opts_type *oo = at_output_opts_new();
+
+#define CKO(field, val)                                                                            \
+  do {                                                                                             \
+    at_output_opts_set_##field(oo, (val));                                                         \
+    if (at_output_opts_get_##field(oo) != (val) || oo->field != (val)) {                           \
+      g_printerr("output-opts accessor round-trip failed: %s\n", #field);                          \
+      rc = 1;                                                                                      \
+    }                                                                                              \
+  } while (0)
+
+  CKO(dpi, 300);
+  CKO(svg_separate_paths, TRUE);
+  CKO(new_width, 128.0f);
+  CKO(new_height, 256.0f);
+  CKO(unit, AT_UNIT_MM);
+  CKO(compress, TRUE);
+  CKO(dxf_splines, TRUE);
+#undef CKO
+
+  at_output_opts_free(oo);
+
+  /* at_color per-component getters (#574): each must return the struct member. */
+  at_color *col = at_color_new(12, 34, 56);
+  if (at_color_get_r(col) != col->r || at_color_get_r(col) != 12 || at_color_get_g(col) != col->g ||
+      at_color_get_g(col) != 34 || at_color_get_b(col) != col->b || at_color_get_b(col) != 56) {
+    g_printerr("at_color component getter disagrees with the struct\n");
+    rc = 1;
+  }
+  at_color_free(col);
+
   at_fitting_opts_free(opts);
   at_bitmap_free(bm);
   return rc;
