@@ -31,6 +31,7 @@
    channels, so that the tolerances mean the same for both.  */
 
 #include "antialias.h"
+#include "autotrace-private.h"
 #include <glib.h>
 #include <math.h>
 #include <stdlib.h>

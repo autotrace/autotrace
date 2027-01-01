@@ -131,122 +131,81 @@ struct _at_gradient {
 
 /* Each outline in a character is typically represented by many
    splines.  So, here is a list structure for that:  */
-struct _at_spline_list_type {
-  at_spline_type *data;
-  unsigned length;
-  gboolean clockwise;
-  at_color color;
-  gboolean open;
-  /* A linear gradient fill, or NULL to fill with COLOR as before (#440).  */
-  at_gradient *gradient;
-};
 
 /* Each character is in general made up of many outlines. So here is one
    more list structure.  */
-struct _at_spline_list_array_type {
-  at_spline_list_type *data;
-  unsigned length;
-
-  /* splines bbox */
-  unsigned int height, width;
-
-  /* the values for following members are inherited from
-     at_fitting_opts_type */
-  at_color *background_color;
-  gboolean centerline;
-  gboolean preserve_width;
-  gfloat width_weight_factor;
-};
 
 /* Fitting option.
    With using at_fitting_opts_doc macro, the description of
    each option could be get. e.g. at_fitting_opts_doc(background_color) */
-struct _at_fitting_opts_type {
 #define at_doc__background_color                                                                   \
   N_("background-color <hexadezimal>: the color of the background that "                           \
      "should be ignored, for example FFFFFF; "                                                     \
      "default is no background color.")
-  at_color *background_color;
 
 #define at_doc__charcode                                                                           \
   N_("charcode <unsigned>: code of character to load from GF file, "                               \
      "allowed are 0..255; default is the first character in font.")
-  unsigned charcode;
 
 #define at_doc__color_count                                                                        \
   N_("color-count <unsigned>: number of colors a color bitmap is reduced to, "                     \
      "it does not work on grayscale, allowed are 1..256; "                                         \
      "default is 0, that means not color reduction is done.")
-  unsigned color_count;
 
 #define at_doc__corner_always_threshold                                                            \
   N_("corner-always-threshold <angle-in-degrees>: if the angle at a pixel is "                     \
      "less than this, it is considered a corner, even if it is within "                            \
      "`corner-surround' pixels of another corner; default is 60. ")
-  gfloat corner_always_threshold;
 
 #define at_doc__corner_surround                                                                    \
   N_("corner-surround <unsigned>: number of pixels on either side of a "                           \
      "point to consider when determining if that point is a corner; "                              \
      "default is 4. ")
-  unsigned corner_surround;
 
 #define at_doc__corner_threshold                                                                   \
   N_("corner-threshold <angle-in-degrees>: if a pixel, its predecessor(s), "                       \
      "and its successor(s) meet at an angle smaller than this, it's a "                            \
      "corner; default is 100. ")
-  gfloat corner_threshold;
 
 #define at_doc__error_threshold                                                                    \
   N_("error-threshold <real>: subdivide fitted curves that are off by "                            \
      "more pixels than this; default is 2.0. ")
-  gfloat error_threshold;
 
 #define at_doc__filter_iterations                                                                  \
   N_("filter-iterations <unsigned>: smooth the curve this many times "                             \
      "before fitting; default is 4.")
-  unsigned filter_iterations;
 
 #define at_doc__line_reversion_threshold                                                           \
   N_("line-reversion-threshold <real>: if a spline is closer to a straight "                       \
      "line than this, weighted by the square of the curve length, keep it a "                      \
      "straight line even if it is a list with curves; default is .01. ")
-  gfloat line_reversion_threshold;
 
 #define at_doc__line_threshold                                                                     \
   N_("line-threshold <real>: if the spline is not more than this far away "                        \
      "from the straight line defined by its endpoints,"                                            \
      "then output a straight line; default is 1. ")
-  gfloat line_threshold;
 
 #define at_doc__remove_adjacent_corners                                                            \
   N_("remove-adjacent-corners: remove corners that are adjacent; "                                 \
      "default doesn't remove.")
-  gboolean remove_adjacent_corners;
 
 #define at_doc__tangent_surround                                                                   \
   N_("tangent-surround <unsigned>: number of points on either side of a "                          \
      "point to consider when computing the tangent at that point; "                                \
      " default is 3.")
-  unsigned tangent_surround;
 
 #define at_doc__despeckle_level N_("despeckle-level <unsigned>: 0..20; default is no despeckling. ")
-  unsigned despeckle_level;
 
 #define at_doc__despeckle_tightness N_("despeckle-tightness <real>: 0.0..8.0; default is 2.0. ")
-  gfloat despeckle_tightness;
 
 #define at_doc__noise_removal N_("noise-removal <real>: 1.0..0.0; default is 0.99. ")
-  gfloat noise_removal;
 
 #define at_doc__smoothness                                                                         \
   N_("smoothness <real>: edge-preserving smoothing radius for photographs, in "                    \
      "pixels; 0 (the default) is off.  Applied before colour reduction. ")
-  gfloat smoothness;
 
 #define at_doc__centerline                                                                         \
   N_("centerline: trace a character's centerline, rather than its outline. ")
-  gboolean centerline;
 
 #define at_doc__centerline_clean                                                                   \
   N_("centerline-clean: for a centerline trace, snap anti-aliased edge pixels "                    \
@@ -254,39 +213,32 @@ struct _at_fitting_opts_type {
      "anti-aliased or multi-colour image gives one centreline per stroke "                         \
      "instead of an extra line along every colour band; default doesn't.  "                        \
      "Only affects centerline.")
-  gboolean centerline_clean;
 
 #define at_doc__preserve_width                                                                     \
   N_("preserve-width: whether to preserve linewith with centerline fitting; "                      \
      "default doesn't preserve.")
-  gboolean preserve_width;
 
 #define at_doc__width_weight_factor                                                                \
   N_("width-weight-factor <real>: weight factor for fitting the linewidth.")
-  gfloat width_weight_factor;
 
 #define at_doc__snap_antialiasing                                                                  \
   N_("snap-antialiasing: give anti-aliased edge pixels the nearer of the "                         \
      "flat colours on either side before tracing; default doesn't.")
-  gboolean snap_antialiasing;
 
 #define at_doc__keep_knees                                                                         \
   N_("keep-knees: don't remove the one-pixel steps (knees) of each outline "                       \
      "before fitting; default removes them.")
-  gboolean keep_knees;
 
 #define at_doc__subpixel_edges                                                                     \
   N_("subpixel-edges: place each outline edge at the sub-pixel position read "                     \
      "from the anti-aliased pixels across it, rather than at a whole-pixel "                       \
      "boundary; default doesn't.  Best combined with snap-antialiasing.")
-  gboolean subpixel_edges;
 
 #define at_doc__restore_corners                                                                    \
   N_("restore-corners: put back a sharp corner that anti-aliasing or blur has "                    \
      "rounded, by fitting a line to the edge on either side of the bend and "                      \
      "moving the corner to their intersection; a smooth curve is left alone.  "                    \
      "default doesn't.  Best combined with subpixel-edges.")
-  gboolean restore_corners;
 
 #define at_doc__gradients                                                                          \
   N_("gradients: when the whole image, or a region of it over a flat "                             \
@@ -294,24 +246,18 @@ struct _at_fitting_opts_type {
      "with a gradient fill (SVG, PDF, EPS) rather than a stack of flat colour "                    \
      "bands; other output formats fall back to a flat colour.  default "                           \
      "doesn't.")
-  gboolean gradients;
 
 #define at_doc__recognize_lines                                                                    \
   N_("recognize-lines: straighten an edge that is nearly straight into an "                        \
      "exact line, and square up a line that runs within 2.5 degrees of "                           \
      "horizontal or vertical onto that axis, for cleaner technical drawings, "                     \
      "logos and CNC/laser art; default doesn't.")
-  gboolean recognize_lines;
 
 #define at_doc__recognize_arcs                                                                     \
   N_("recognize-arcs: replace a closed outline that is really a circle or an "                     \
      "ellipse with a single exact arc, for cleaner technical drawings, logos "                     \
      "and CNC/laser art; default doesn't.")
-  gboolean recognize_arcs;
 
-/* Appended at the end of the struct so no earlier member's offset shifts: this
-   is a 0.50.0 interface addition (see AGENTS.md "Versioning and releases"), and
-   the soname bumps to libautotrace.so.5 in that release commit, not here. */
 #define at_doc__centerline_method                                                                  \
   N_("centerline-method <rosenfeld|cat>: how a -centerline trace reduces each "                    \
      "stroke to a path: `rosenfeld' (the default) thins the pixels in place; "                     \
@@ -319,26 +265,22 @@ struct _at_fitting_opts_type {
      "stays clean where several strokes meet.  `cat' wants a clean outline: on "                   \
      "anti-aliased art combine it with -centerline-clean, or its fringe can add "                  \
      "stray branches.  Only affects centerline.")
-  at_centerline_method centerline_method;
 
 #define at_doc__adaptive_threshold                                                                 \
   N_("adaptive-threshold: binarise the image to black and white with a local "                     \
      "(Bradley-Roth) threshold before tracing, so scanned or unevenly-lit "                        \
      "line art traces cleanly where a single global cutoff would drop faint "                      \
      "strokes or flood shadows; default doesn't.")
-  gboolean adaptive_threshold;
 
 #define at_doc__adaptive_threshold_window                                                          \
   N_("adaptive-threshold-window <unsigned>: side length in pixels of the "                         \
      "block whose mean each pixel is compared against for -adaptive-threshold; "                   \
      "default 0 auto-derives about 1/8 of the shorter image dimension.")
-  unsigned adaptive_threshold_window;
 
 #define at_doc__adaptive_threshold_sensitivity                                                     \
   N_("adaptive-threshold-sensitivity <real>: for -adaptive-threshold, how far "                    \
      "below the local mean (as a percentage) a pixel must be to count as "                         \
      "foreground; 0..100, default 15.")
-  gfloat adaptive_threshold_sensitivity;
 
 #define at_doc__palette                                                                            \
   N_("palette <hex,...>: snap every pixel to the nearest colour of this fixed "                    \
@@ -346,8 +288,6 @@ struct _at_fitting_opts_type {
      "brand colours or a limited ink set; the value is a comma-separated list "                    \
      "of RRGGBB hex colours.  -palette-file reads the same list from a file.  "                    \
      "Default: no palette.")
-  at_color *palette;
-  unsigned palette_count;
 
 #define at_doc__color_space                                                                        \
   N_("color-space <rgb|oklab>: the colour space the -color-count quantisation "                    \
@@ -355,14 +295,12 @@ struct _at_fitting_opts_type {
      "colours.  oklab groups colours by how different they look (the "                             \
      "perceptual OKLab space); rgb uses raw channel distance.  Has no effect "                     \
      "without -color-count.  Default: rgb.")
-  at_color_space color_space;
 
 #define at_doc__simplify_tolerance                                                                 \
   N_("simplify <real>: after fitting, re-fit each smooth run of curves with "                      \
      "the fewest cubic Beziers that stay within this many pixels of the "                          \
      "fitted path, cutting node count and file size with no visible change.  "                     \
      "Corners are kept; 0 (the default) turns the pass off.")
-  gfloat simplify_tolerance;
 
 #define at_doc__watershed                                                                          \
   N_("watershed: form colour regions with an edge-aware hierarchical "                             \
@@ -371,20 +309,17 @@ struct _at_fitting_opts_type {
      "and complex art; -watershed-detail sets how many regions and "                               \
      "-watershed-min-area removes specks.  Replaces -color-count.  Default: "                      \
      "off.")
-  gboolean watershed;
 
 #define at_doc__watershed_detail                                                                   \
   N_("watershed-detail <unsigned>: how finely -watershed cuts the region "                         \
      "hierarchy.  The target region count is 2^(detail/25.5), so every 25 or "                     \
      "so roughly doubles it and 0 collapses the image to one region.  Has no "                     \
      "effect without -watershed.  Default: 128.")
-  unsigned watershed_detail;
 
 #define at_doc__watershed_min_area                                                                 \
   N_("watershed-min-area <unsigned>: with -watershed, absorb any region "                          \
      "smaller than this many pixels into its most colour-similar neighbour, "                      \
      "to remove specks.  0 or 1 keeps every region.  Default: 16.")
-  unsigned watershed_min_area;
 
 #define at_doc__deblock                                                                            \
   N_("deblock: smooth away the 8x8 block-edge artefacts of a JPEG (or a copy "                     \
@@ -393,18 +328,12 @@ struct _at_fitting_opts_type {
      "image, so a cropped JPEG, whose blocks no longer start at the corner, "                      \
      "works too; large steps, which are real edges, are kept, and an image "                       \
      "with no block grid is left unchanged.  Default: off.")
-  gboolean deblock;
 
-  /* 0.60.0 interface additions, appended after the 0.50.0 block above so no
-     earlier member's offset shifts; the soname bumps to libautotrace.so.6 in
-     that release commit, not here (see AGENTS.md "Versioning and releases"). */
 #define at_doc__refine                                                                             \
   N_("refine: after fitting, adjust the Bezier control points so the rendered "                    \
      "outline matches the input image more closely, at the same node count "                       \
      "(no splits or merges).  Helps most on anti-aliased art; needs a build "                      \
      "with cairo, and never makes a trace worse.  Default: off.")
-  gboolean refine;
-};
 
 struct _at_input_opts_type {
   at_color *background_color;
@@ -424,43 +353,6 @@ typedef enum {
   AT_UNIT_IN,
   AT_UNIT_PERCENT,
 } at_output_dimension_unit;
-
-struct _at_output_opts_type {
-  int dpi; /* DPI is used only in MIF output. */
-  /* SVG output: write each stroke of a centerline trace (one traced with
-     at_fitting_opts_type.centerline) as its own path element, not as a
-     subpath of the path of its colour.  Filled shapes are written as
-     without it, as their holes are subpaths of their path.  FALSE as set
-     by at_output_opts_new().  */
-  gboolean svg_separate_paths;
-  /* Resize (#52): the width and/or height of the output document, each in
-     UNIT, or 0 to use the traced pixel size.  If only one is set, the
-     other is scaled to keep the aspect ratio.  Only the SVG writer uses
-     them: it writes them as the <svg> width and height with a viewBox of
-     the traced pixel bounds, so the drawing scales.  at_output_opts_new()
-     sets both to 0 (no resize) and UNIT to AT_UNIT_PX.  */
-  gfloat new_width;
-  gfloat new_height;
-  at_output_dimension_unit unit;
-  /* PDF output: compress the page content stream with the /FlateDecode
-     filter (zlib), making the file smaller at some CPU cost.  Other
-     writers ignore it.  FALSE as set by at_output_opts_new(), so the
-     default .pdf output is unchanged.  */
-  gboolean compress;
-  /* DXF output: write each traced contour as one R13+ SPLINE entity that
-     stores the cubic Bézier control points exactly, instead of the R12
-     (AC1009) POLYLINE of flattened straight segments.  Other writers
-     ignore it.  FALSE as set by at_output_opts_new(), so the default .dxf
-     output is unchanged.  */
-  gboolean dxf_splines;
-};
-
-struct _at_bitmap {
-  unsigned int height;
-  unsigned int width;
-  unsigned char *bitmap;
-  unsigned int np;
-};
 
 typedef void (*at_msg_func)(const gchar *msg, at_msg_type msg_type, gpointer client_data);
 

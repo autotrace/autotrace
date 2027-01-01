@@ -35,6 +35,7 @@
 
 #include "arc.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include <glib.h>
 #include <math.h>
 

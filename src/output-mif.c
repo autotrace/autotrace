@@ -16,6 +16,7 @@
 #include "logreport.h"
 #include "exception.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <math.h>
 #include <glib.h>
 

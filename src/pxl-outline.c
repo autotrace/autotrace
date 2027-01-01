@@ -14,6 +14,7 @@
    pixels; and each pixel participates via one or more edges. */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "color.h"
 #include "input.h"
 #include "logreport.h"

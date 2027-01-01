@@ -10,6 +10,7 @@
 /* TODO: bitmap functions */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "input.h"
 #include "logreport.h"
 #include <errno.h>

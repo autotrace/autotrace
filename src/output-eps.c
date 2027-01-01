@@ -16,6 +16,7 @@
 #include "output-eps.h"
 #include "gradient.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <math.h>
 #include <glib.h>
 

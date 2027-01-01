@@ -23,6 +23,7 @@
 
 #include "gradient.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output.h"
 #include "color.h"
 #include <glib.h>

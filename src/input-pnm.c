@@ -14,6 +14,7 @@
  */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "input-pnm.h"
 #include "input.h"
 #include "logreport.h"

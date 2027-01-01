@@ -30,6 +30,7 @@
    code.  */
 
 #include "shapes.h"
+#include "autotrace-private.h"
 #include <glib.h>
 #include <math.h>
 

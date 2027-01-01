@@ -102,6 +102,7 @@ libautotrace_la_SOURCES =\
 		src/vector.c \
 		src/color.c \
 		src/autotrace.c \
+		src/autotrace-private.h \
 		src/output.c \
 		src/input.c \
 		src/pxl-outline.c \

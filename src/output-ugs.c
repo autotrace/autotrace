@@ -8,6 +8,7 @@
  */
 
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-ugs.h"
 #include "glyph-metrics.h"
 

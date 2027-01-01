@@ -13,6 +13,7 @@
    Adapted to pstoedit 3.30 by Wolfgang Glunz. */
 
 #include "spline.h"
+#include "autotrace-private.h"
 #include "color.h"
 #include "output-p2e.h"
 #include <math.h>

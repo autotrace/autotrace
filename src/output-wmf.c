@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include "byteorder.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-wmf.h"
 #include <glib.h>
 

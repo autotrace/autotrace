@@ -23,6 +23,7 @@
 #include <string.h>
 #include "byteorder.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-emf.h"
 #include <glib.h>
 

@@ -13,6 +13,7 @@
 
 #include "byteorder.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "color.h"
 #include "output-dr2d.h"
 

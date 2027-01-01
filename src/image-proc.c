@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <glib.h>
 #include "logreport.h"
+#include "autotrace-private.h"
 #include "image-proc.h"
 
 #ifndef M_SQRT2

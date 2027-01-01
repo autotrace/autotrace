@@ -17,6 +17,7 @@
 #include "private.h"
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "exception.h"
 #include "logreport.h"
 

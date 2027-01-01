@@ -16,6 +16,7 @@
 #include "output-dxf.h"
 #include <glib.h>
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <math.h>
 #include <string.h>
 

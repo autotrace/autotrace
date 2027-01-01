@@ -21,6 +21,11 @@
 #include "autotrace.h"
 #include "input.h"
 #include "refine.h"
+/* A white-box test of the internal refinement engine: it walks the spline
+   result by member (sp->data[i]...) and uses the AT_BITMAP_PIXEL macro, so it
+   needs the layout from the private header (the public structs are opaque,
+   issue #574). */
+#include "autotrace-private.h"
 
 #include <math.h>
 #include <stdio.h>

@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "logreport.h"
+#include "autotrace-private.h"
 #include <png.h>
 #include "input-png.h"
 #include "private.h"

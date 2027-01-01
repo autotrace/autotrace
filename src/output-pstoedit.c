@@ -12,6 +12,7 @@
 #endif /* Def: HAVE_CONFIG_H */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "output.h"
 #include "output-pstoedit.h"
 #include "logreport.h"

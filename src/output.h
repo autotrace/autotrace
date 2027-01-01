@@ -49,6 +49,14 @@ extern int at_output_add_handler_full(const gchar *suffix, const gchar *descript
 #define AT_SPLINE_END_POINT(spl) (&AT_SPLINE_END_POINT_VALUE(*(spl)))
 #define AT_SPLINE_DEGREE(spl) AT_SPLINE_DEGREE_VALUE(*(spl))
 
+/* The AT_SPLINE_* macros above read at_spline_type, a public layout-frozen leaf
+   type, so they keep working for any caller.  The AT_SPLINE_LIST_* macros below
+   read at_spline_list_type / at_spline_list_array_type, which are opaque to
+   outside clients (issue #574), so they compile only where the struct bodies
+   are visible (inside libautotrace).  A client walks a trace result with the
+   at_splines_* read-back accessors in autotrace.h (at_splines_output_count(),
+   at_splines_output_color(), at_splines_spline_count(), at_splines_spline_point(),
+   at_splines_spline_array(), ...) instead. */
 #define AT_SPLINE_LIST_LENGTH_VALUE(spll) ((spll).length)
 #define AT_SPLINE_LIST_LENGTH(spll) AT_SPLINE_LIST_LENGTH_VALUE(*(spll))
 #define AT_SPLINE_LIST_DATA_VALUE(spll) ((spll).data)

@@ -11,6 +11,7 @@
 
 #include "types.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "logreport.h"
 #include "vector.h"
 #include <assert.h>

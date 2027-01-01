@@ -12,6 +12,7 @@
 #include <setjmp.h>
 #include <stdarg.h>
 #include "input-gf.h"
+#include "autotrace-private.h"
 #include "glyph-metrics.h"
 #include "logreport.h"
 #include <glib.h>

@@ -10,6 +10,7 @@
  */
 
 #include "spline.h"
+#include "autotrace-private.h"
 #include "color.h"
 #include "output-svg.h"
 #include "gradient.h"

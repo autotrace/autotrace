@@ -14,6 +14,7 @@
 #include "output-pov.h"
 #include "logreport.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 
 /* Output macros.  */
 

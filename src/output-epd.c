@@ -13,6 +13,7 @@
 #include "color.h"
 #include "output-epd.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <math.h>
 #include <glib.h>
 

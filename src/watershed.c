@@ -28,6 +28,7 @@
 
 #include "watershed.h"
 #include "input.h"
+#include "autotrace-private.h"
 #include "logreport.h"
 #include <glib.h>
 #include <math.h>
