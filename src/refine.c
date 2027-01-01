@@ -1,0 +1,504 @@
+/*
+ * SPDX-FileCopyrightText: © 2027 Peter Lemenkov
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+
+/* refine.c: optional post-fit refinement of fitted Bezier control points
+   against the input image (issue #354).  See refine.h for the contract.
+
+   The method is DiffVG-style but numerical (no autodiff): render the fitted
+   fills with cairo, measure the OKLab difference from the input, and move the
+   control points down that gradient with Adam.  The gradient is estimated by
+   forward differences; to keep it affordable, each probe re-renders only the
+   small region a control point can affect, against a per-iteration full render
+   cached once.  The render replicates output-svg.c exactly -- consecutive
+   same-colour outlines form one compound path filled with the nonzero rule, so
+   holes subtract -- because an optimiser will exploit any gap between the
+   render it minimises and the one a viewer sees.
+
+   Everything here is internal and compiled only when cairo is available.  When
+   it is not, refine_splines() is a no-op and the trace is unchanged. */
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include "refine.h"
+
+void refine_opts_default(refine_opts *ro)
+{
+  ro->iterations = 25;
+  ro->learning_rate = 0.4;
+  ro->regularizer = 0.1;
+  ro->epsilon = 0.3;
+  ro->max_step = 0.5;
+  ro->trust = 2.0;
+}
+
+#ifdef HAVE_CAIRO
+
+#include "autotrace.h"
+#include "input.h"
+#include "oklab.h"
+#include "spline.h"
+
+#include <cairo.h>
+#include <glib.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------------------------------------------------------------- rendering */
+
+static gboolean color_eq(at_color a, at_color b)
+{
+  return a.r == b.r && a.g == b.g && a.b == b.b;
+}
+
+/* A usable image surface: created, no error status, and with a pixel buffer.
+   Cairo refuses dimensions past its limit (roughly 32767 per side) with an
+   error surface whose data is NULL, which AutoTrace can hit since it supports
+   bitmaps up to 2^24 per side; callers must not read pixels from such a one. */
+static gboolean surface_ok(cairo_surface_t *s)
+{
+  return s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS &&
+         cairo_image_surface_get_data(s) != NULL;
+}
+
+/* Draw one outline's path (move/curve/line/close) into CR, in spline (y-up)
+   coordinates; the caller has set a y-flip transform. */
+static void append_outline(cairo_t *cr, const at_spline_list_type *sl)
+{
+  cairo_move_to(cr, sl->data[0].v[0].x, sl->data[0].v[0].y);
+  for (unsigned j = 0; j < sl->length; j++) {
+    const at_spline_type *s = &sl->data[j];
+    if (s->degree == AT_CUBICTYPE)
+      cairo_curve_to(cr, s->v[1].x, s->v[1].y, s->v[2].x, s->v[2].y, s->v[3].x, s->v[3].y);
+    else /* line, or anything we do not model as a curve: join to the end */
+      cairo_line_to(cr, s->v[3].x, s->v[3].y);
+  }
+  cairo_close_path(cr);
+}
+
+/* Fill SPLINES into a cairo context already transformed to device space,
+   grouping consecutive same-colour outlines into one nonzero-filled compound
+   path, exactly as output-svg.c writes them. */
+static void fill_splines(cairo_t *cr, const at_spline_list_array_type *sp)
+{
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_DEFAULT);
+  cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
+
+  at_color group = {0, 0, 0};
+  gboolean open = FALSE;
+  for (unsigned i = 0; i < sp->length; i++) {
+    const at_spline_list_type *sl = &sp->data[i];
+    if (sl->length == 0)
+      continue;
+    if (open && !color_eq(sl->color, group)) {
+      cairo_set_source_rgb(cr, group.r / 255.0, group.g / 255.0, group.b / 255.0);
+      cairo_fill(cr);
+      open = FALSE;
+    }
+    if (!open) {
+      cairo_new_path(cr);
+      group = sl->color;
+      open = TRUE;
+    }
+    append_outline(cr, sl);
+  }
+  if (open) {
+    cairo_set_source_rgb(cr, group.r / 255.0, group.g / 255.0, group.b / 255.0);
+    cairo_fill(cr);
+  }
+}
+
+/* A full-image render of SPLINES over a BG background. */
+static cairo_surface_t *render_splines(const at_spline_list_array_type *sp, int w, int h,
+                                       at_color bg)
+{
+  cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_t *cr = cairo_create(surf);
+  cairo_set_source_rgb(cr, bg.r / 255.0, bg.g / 255.0, bg.b / 255.0);
+  cairo_paint(cr);
+  cairo_translate(cr, 0, h);
+  cairo_scale(cr, 1, -1);
+  fill_splines(cr, sp);
+  cairo_destroy(cr);
+  cairo_surface_flush(surf);
+  return surf;
+}
+
+/* A render of SPLINES restricted to the device rectangle [rx,ry]+[rw,rh].
+   Identical to the matching crop of render_splines(), so a control point's
+   effect can be probed without redrawing the whole image. */
+static cairo_surface_t *render_region(const at_spline_list_array_type *sp, int rx, int ry, int rw,
+                                      int rh, int h, at_color bg)
+{
+  cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, rw, rh);
+  cairo_t *cr = cairo_create(surf);
+  cairo_set_source_rgb(cr, bg.r / 255.0, bg.g / 255.0, bg.b / 255.0);
+  cairo_paint(cr);
+  cairo_translate(cr, -rx, -ry);
+  cairo_translate(cr, 0, h);
+  cairo_scale(cr, 1, -1);
+  fill_splines(cr, sp);
+  cairo_destroy(cr);
+  cairo_surface_flush(surf);
+  return surf;
+}
+
+/* ------------------------------------------------------------------ the loss */
+
+/* Sum of squared OKLab distance between a surface region and the cached
+   original OKLab, over the device rect [rx,ry]+[rw,rh].  SURF is either the
+   full image (SX=SY=0) or a crop whose top-left is (SX,SY) in device space. */
+static gdouble region_sqd(cairo_surface_t *surf, int sx, int sy, int rx, int ry, int rw, int rh,
+                          const at_oklab *orig, int w)
+{
+  const unsigned char *data = cairo_image_surface_get_data(surf);
+  int stride = cairo_image_surface_get_stride(surf);
+  gdouble acc = 0.0;
+  for (int dy = 0; dy < rh; dy++) {
+    const unsigned char *row = data + (gsize)(ry + dy - sy) * stride;
+    for (int dx = 0; dx < rw; dx++) {
+      /* CAIRO_FORMAT_ARGB32 is a native-endian 32-bit 0xAARRGGBB word, so read
+         it as one word and mask the channels -- byte indexing would swap R and
+         B on a big-endian host. */
+      guint32 v;
+      memcpy(&v, row + 4 * (rx + dx - sx), sizeof v);
+      at_oklab c = at_srgb_to_oklab((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
+      acc += at_oklab_distance2(&c, &orig[(gsize)(ry + dy) * w + (rx + dx)]);
+    }
+  }
+  return acc;
+}
+
+/* -------------------------------------------------------- movable parameters */
+
+/* A parameter the optimiser can move: one or two coincident control points
+   that move together (an anchor shared by two splines has two copies), and the
+   one or two splines whose rendered region it changes.  Each pt points into the
+   live spline data, so writing it moves the real control point. */
+typedef struct {
+  at_real_coord *pt[2];
+  int npt;
+  const at_spline_type *spl[2];
+  int nspl;
+  gdouble x0, y0; /* the point's start position (for the trust region) */
+} slot_t;
+
+static void tangent_out(const at_spline_type *s, gdouble *tx, gdouble *ty)
+{
+  at_real_coord a = s->v[0], b = s->degree == AT_CUBICTYPE ? s->v[1] : s->v[3];
+  *tx = b.x - a.x;
+  *ty = b.y - a.y;
+}
+static void tangent_in(const at_spline_type *s, gdouble *tx, gdouble *ty)
+{
+  at_real_coord a = s->degree == AT_CUBICTYPE ? s->v[2] : s->v[0], b = s->v[3];
+  *tx = b.x - a.x;
+  *ty = b.y - a.y;
+}
+
+/* A join between two curves is smooth (movable) when the tangents are
+   near-collinear; otherwise it is a corner and stays put. */
+static gboolean is_corner(const at_spline_type *prev, const at_spline_type *next)
+{
+  gdouble ix, iy, ox, oy;
+  tangent_in(prev, &ix, &iy);
+  tangent_out(next, &ox, &oy);
+  gdouble li = hypot(ix, iy), lo = hypot(ox, oy);
+  if (li < 1e-6 || lo < 1e-6)
+    return TRUE;
+  return (ix * ox + iy * oy) / (li * lo) < 0.94; /* < cos(20 deg) */
+}
+
+/* Collect the movable parameters of SP into the caller's SLOTS array (which
+   must hold at least 3 per spline): the two control handles of every cubic,
+   and the anchors of smooth curve-curve joins.  Corners, line-art anchors and
+   gradient-filled outlines are left frozen. */
+static int collect_slots(const at_spline_list_array_type *sp, slot_t *slots)
+{
+  int n = 0;
+  for (unsigned i = 0; i < sp->length; i++) {
+    at_spline_list_type *sl = &sp->data[i];
+    if (sl->open || sl->gradient) /* stroked or gradient fill: leave geometry */
+      continue;
+    for (unsigned j = 0; j < sl->length; j++) {
+      at_spline_type *s = &sl->data[j];
+      if (s->degree != AT_CUBICTYPE)
+        continue;
+      for (int k = 1; k <= 2; k++) {
+        slots[n].npt = 1;
+        slots[n].pt[0] = &s->v[k];
+        slots[n].nspl = 1;
+        slots[n].spl[0] = s;
+        slots[n].x0 = s->v[k].x;
+        slots[n].y0 = s->v[k].y;
+        n++;
+      }
+    }
+    for (unsigned j = 0; j < sl->length; j++) {
+      at_spline_type *prev = &sl->data[j];
+      at_spline_type *next = &sl->data[(j + 1) % sl->length];
+      /* only a smooth join between two curves moves; a join touching a
+         straight segment is already on the correct edge and must not move */
+      if (prev->degree != AT_CUBICTYPE || next->degree != AT_CUBICTYPE)
+        continue;
+      if (is_corner(prev, next))
+        continue;
+      slots[n].npt = 2;
+      slots[n].pt[0] = &prev->v[3];
+      slots[n].pt[1] = &next->v[0];
+      slots[n].nspl = 2;
+      slots[n].spl[0] = prev;
+      slots[n].spl[1] = next;
+      slots[n].x0 = prev->v[3].x;
+      slots[n].y0 = prev->v[3].y;
+      n++;
+    }
+  }
+  return n;
+}
+
+/* Device-space bbox of a spline's 4 control points, padded and clamped to the
+   image.  Device y is flipped: dy = h - y. */
+static void spline_region(const at_spline_type *s, int w, int h, gdouble pad, int *rx, int *ry,
+                          int *rw, int *rh)
+{
+  gdouble xmin = 1e9, xmax = -1e9, ymin = 1e9, ymax = -1e9;
+  for (int k = 0; k < 4; k++) {
+    gdouble x = s->v[k].x, dy = h - s->v[k].y;
+    if (x < xmin)
+      xmin = x;
+    if (x > xmax)
+      xmax = x;
+    if (dy < ymin)
+      ymin = dy;
+    if (dy > ymax)
+      ymax = dy;
+  }
+  int x0 = (int)floor(xmin - pad), y0 = (int)floor(ymin - pad);
+  int x1 = (int)ceil(xmax + pad), y1 = (int)ceil(ymax + pad);
+  if (x0 < 0)
+    x0 = 0;
+  if (y0 < 0)
+    y0 = 0;
+  if (x1 > w)
+    x1 = w;
+  if (y1 > h)
+    y1 = h;
+  *rx = x0;
+  *ry = y0;
+  *rw = x1 > x0 ? x1 - x0 : 0;
+  *rh = y1 > y0 ? y1 - y0 : 0;
+}
+
+/* Union of the regions of a slot's splines (1 for a handle, 2 for an anchor). */
+static void slot_region(const slot_t *sl, int w, int h, gdouble pad, int *rx, int *ry, int *rw,
+                        int *rh)
+{
+  int x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (int k = 0; k < sl->nspl; k++) {
+    int ax, ay, aw, ah;
+    spline_region(sl->spl[k], w, h, pad, &ax, &ay, &aw, &ah);
+    if (aw == 0 || ah == 0)
+      continue;
+    if (ax < x0)
+      x0 = ax;
+    if (ay < y0)
+      y0 = ay;
+    if (ax + aw > x1)
+      x1 = ax + aw;
+    if (ay + ah > y1)
+      y1 = ay + ah;
+  }
+  *rx = x0;
+  *ry = y0;
+  *rw = x1 > x0 ? x1 - x0 : 0;
+  *rh = y1 > y0 ? y1 - y0 : 0;
+}
+
+/* ----------------------------------------------------------- the descent */
+
+void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, const refine_opts *ro)
+{
+  if (!sp || !original || !ro || ro->iterations <= 0 || sp->centerline)
+    return;
+
+  int w = AT_BITMAP_WIDTH(original), h = AT_BITMAP_HEIGHT(original);
+  if (w <= 0 || h <= 0 || AT_BITMAP_PLANES(original) < 3)
+    return;
+
+  /* This renderer reproduces output-svg.c exactly only for closed, flat-filled
+     poly-Bezier outlines.  Anything it would draw differently from the real
+     output -- a gradient fill, an open (stroked) outline, or a packed circle/
+     ellipse primitive (#349, whose v[] holds centre+radii, not control points)
+     -- would make the optimiser, and the no-regression gate, judge against the
+     wrong image.  If the array contains any such outline, leave it untouched. */
+  gsize total = 0;
+  for (unsigned i = 0; i < sp->length; i++) {
+    at_spline_list_type *sl = &sp->data[i];
+    total += sl->length;
+    if (sl->open || sl->gradient)
+      return;
+    for (unsigned j = 0; j < sl->length; j++) {
+      at_polynomial_degree deg = sl->data[j].degree;
+      if (deg != AT_LINEARTYPE && deg != AT_CUBICTYPE)
+        return;
+    }
+  }
+  if (total == 0)
+    return;
+
+  slot_t *slots = g_new(slot_t, 3 * total + 1);
+  int n = collect_slots(sp, slots);
+  if (n == 0) {
+    g_free(slots);
+    return;
+  }
+
+  at_color bg = {0xff, 0xff, 0xff};
+  if (sp->background_color)
+    bg = *sp->background_color;
+
+  /* Cairo refuses a surface past its size limit; bail (leaving the trace
+     unchanged) rather than read pixels from a NULL error surface.  Every later
+     render is this size or smaller, so one probe guards them all. */
+  cairo_surface_t *probe = render_splines(sp, w, h, bg);
+  gboolean probe_ok = surface_ok(probe);
+  cairo_surface_destroy(probe);
+  if (!probe_ok) {
+    g_free(slots);
+    return;
+  }
+
+  const gdouble PAD = ro->trust + 3.0, SCALE = 1e4 / ((gdouble)w * h);
+  const gdouble lam = ro->regularizer, eps = ro->epsilon;
+
+  /* the input in OKLab, once */
+  gsize npix = (gsize)w * h;
+  at_oklab *orig = g_new(at_oklab, npix);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      unsigned char *p = AT_BITMAP_PIXEL(original, y, x);
+      orig[(gsize)y * w + x] = at_srgb_to_oklab(p[0], p[1], p[2]);
+    }
+
+  gdouble *m = g_new0(gdouble, 2 * n), *v = g_new0(gdouble, 2 * n);
+  gdouble *g = g_new0(gdouble, 2 * n);
+  const gdouble b1 = 0.9, b2 = 0.999, e = 1e-8;
+  gdouble L0 = -1;
+
+  for (int it = 0; it < ro->iterations; it++) {
+    /* one full render per iteration caches the base loss region lookups */
+    cairo_surface_t *full = render_splines(sp, w, h, bg);
+    gdouble base_data = region_sqd(full, 0, 0, 0, 0, w, h, orig, w) * SCALE;
+    if (L0 < 0) {
+      gdouble disp = 0;
+      for (int i = 0; i < n; i++) {
+        gdouble dx = slots[i].pt[0]->x - slots[i].x0, dy = slots[i].pt[0]->y - slots[i].y0;
+        disp += dx * dx + dy * dy;
+      }
+      L0 = base_data + lam * disp / n;
+    }
+
+    /* pass 1: localised forward-difference gradient */
+    for (int i = 0; i < n; i++) {
+      int rx, ry, rw, rh;
+      slot_region(&slots[i], w, h, PAD, &rx, &ry, &rw, &rh);
+      gdouble base_reg = rw && rh ? region_sqd(full, 0, 0, rx, ry, rw, rh, orig, w) : 0;
+      for (int d = 0; d < 2; d++) {
+        gfloat orig_c = d == 0 ? slots[i].pt[0]->x : slots[i].pt[0]->y;
+        gdouble c0 = d == 0 ? slots[i].x0 : slots[i].y0;
+        for (int k = 0; k < slots[i].npt; k++) {
+          gfloat *c = d == 0 ? &slots[i].pt[k]->x : &slots[i].pt[k]->y;
+          *c = orig_c + (gfloat)eps;
+        }
+        gdouble gdata = 0;
+        if (rw && rh) {
+          cairo_surface_t *rsurf = render_region(sp, rx, ry, rw, rh, h, bg);
+          if (surface_ok(rsurf)) {
+            gdouble pert_reg = region_sqd(rsurf, rx, ry, rx, ry, rw, rh, orig, w);
+            gdata = (pert_reg - base_reg) * SCALE / eps;
+          }
+          cairo_surface_destroy(rsurf);
+        }
+        /* analytic gradient of the displacement penalty */
+        gdouble greg = lam / n *
+                       ((orig_c + eps - c0) * (orig_c + eps - c0) - (orig_c - c0) * (orig_c - c0)) /
+                       eps;
+        g[2 * i + d] = gdata + greg;
+        for (int k = 0; k < slots[i].npt; k++) {
+          gfloat *c = d == 0 ? &slots[i].pt[k]->x : &slots[i].pt[k]->y;
+          *c = orig_c;
+        }
+      }
+    }
+    cairo_surface_destroy(full);
+
+    /* pass 2: Adam step + trust-region projection */
+    for (int i = 0; i < n; i++) {
+      gdouble nv[2];
+      for (int d = 0; d < 2; d++) {
+        int idx = 2 * i + d;
+        m[idx] = b1 * m[idx] + (1 - b1) * g[idx];
+        v[idx] = b2 * v[idx] + (1 - b2) * g[idx] * g[idx];
+        gdouble mh = m[idx] / (1 - pow(b1, it + 1));
+        gdouble vh = v[idx] / (1 - pow(b2, it + 1));
+        gdouble step = ro->learning_rate * mh / (sqrt(vh) + e);
+        if (step > ro->max_step)
+          step = ro->max_step;
+        if (step < -ro->max_step)
+          step = -ro->max_step;
+        gdouble cur = d == 0 ? slots[i].pt[0]->x : slots[i].pt[0]->y;
+        nv[d] = cur - step;
+      }
+      gdouble dx = nv[0] - slots[i].x0, dy = nv[1] - slots[i].y0;
+      gdouble r = sqrt(dx * dx + dy * dy);
+      if (r > ro->trust) {
+        nv[0] = slots[i].x0 + dx * ro->trust / r;
+        nv[1] = slots[i].y0 + dy * ro->trust / r;
+      }
+      for (int k = 0; k < slots[i].npt; k++) {
+        slots[i].pt[k]->x = (gfloat)nv[0];
+        slots[i].pt[k]->y = (gfloat)nv[1];
+      }
+    }
+  }
+
+  /* final loss, and the no-regression gate */
+  cairo_surface_t *full = render_splines(sp, w, h, bg);
+  gdouble disp1 = 0;
+  for (int i = 0; i < n; i++) {
+    gdouble dx = slots[i].pt[0]->x - slots[i].x0, dy = slots[i].pt[0]->y - slots[i].y0;
+    disp1 += dx * dx + dy * dy;
+  }
+  gdouble L1 = region_sqd(full, 0, 0, 0, 0, w, h, orig, w) * SCALE + lam * disp1 / n;
+  cairo_surface_destroy(full);
+
+  if (L1 >= L0)
+    for (int i = 0; i < n; i++)
+      for (int k = 0; k < slots[i].npt; k++) {
+        slots[i].pt[k]->x = (gfloat)slots[i].x0;
+        slots[i].pt[k]->y = (gfloat)slots[i].y0;
+      }
+
+  g_free(m);
+  g_free(v);
+  g_free(g);
+  g_free(orig);
+  g_free(slots);
+}
+
+#else /* not HAVE_CAIRO */
+
+void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, const refine_opts *ro)
+{
+  (void)sp;
+  (void)original;
+  (void)ro;
+}
+
+#endif /* HAVE_CAIRO */

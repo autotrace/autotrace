@@ -1,0 +1,30 @@
+#!/bin/sh
+
+# SPDX-FileCopyrightText: 2027 AutoTrace contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Unit test for the optional post-fit curve refinement (src/refine.c, issue
+# #354).  The helper is built by "make check" next to the autotrace program,
+# but only when the library has cairo; without cairo refinement is a no-op and
+# there is nothing to test, so the helper is absent and this test skips.  It
+# traces a synthetic anti-aliased disk and checks the refinement invariants
+# (fixed node count, unchanged degrees, bounded movement, iterations=0 no-op).
+# It needs no input files.
+
+. "`dirname "$0"`/../functions"
+
+helper=`dirname "\`get_autotrace\`"`/tests/helpers/refine-test
+test -x "$helper" || test -x "$helper.exe" || skip "helper program not built (no cairo)"
+
+DIR=$1
+
+"$helper" > $DIR/out.log 2>&1
+RESULT=$?
+
+if [ $RESULT -eq 0 ]; then
+    rm -f $DIR/out.log
+    ok
+else
+    fail "`cat $DIR/out.log | tr '\n' ' '`"
+fi
