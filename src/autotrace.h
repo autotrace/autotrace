@@ -394,6 +394,16 @@ struct _at_fitting_opts_type {
      "works too; large steps, which are real edges, are kept, and an image "                       \
      "with no block grid is left unchanged.  Default: off.")
   gboolean deblock;
+
+  /* 0.60.0 interface additions, appended after the 0.50.0 block above so no
+     earlier member's offset shifts; the soname bumps to libautotrace.so.6 in
+     that release commit, not here (see AGENTS.md "Versioning and releases"). */
+#define at_doc__refine                                                                             \
+  N_("refine: after fitting, adjust the Bezier control points so the rendered "                    \
+     "outline matches the input image more closely, at the same node count "                       \
+     "(no splits or merges).  Helps most on anti-aliased art; needs a build "                      \
+     "with cairo, and never makes a trace worse.  Default: off.")
+  gboolean refine;
 };
 
 struct _at_input_opts_type {
@@ -624,6 +634,8 @@ void at_fitting_opts_set_centerline_method(at_fitting_opts_type *opts,
                                            at_centerline_method centerline_method);
 at_color_space at_fitting_opts_get_color_space(const at_fitting_opts_type *opts);
 void at_fitting_opts_set_color_space(at_fitting_opts_type *opts, at_color_space color_space);
+gboolean at_fitting_opts_get_refine(const at_fitting_opts_type *opts);
+void at_fitting_opts_set_refine(at_fitting_opts_type *opts, gboolean refine);
 
 /* Presets: typical sets of fitting options, by name.
 

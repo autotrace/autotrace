@@ -65,6 +65,7 @@ autotrace \- converts bitmap image data into vector graphics
 .RB [ \-preserve-width ]
 .RB [ \-preset
 .IR " name" ]
+.RB [ \-refine ]
 .RB [ \-remove-adjacent-corners ]
 .RB [ \-report-progress ]
 .RB [ \-debug-arch ]
@@ -382,6 +383,12 @@ Scanned drawings and text: the options of
 and
 .BR "\-despeckle-level 4 \-despeckle-tightness 0 \-noise-removal 1" .
 .RE
+.TP
+.B \-refine
+After fitting, adjust the B\('ezier control points so the rendered outline
+matches the input image more closely, at the same node count (no splits or
+merges).  Helps most on anti-aliased art; needs a build with cairo, and never
+makes a trace worse.
 .TP
 .B \-remove-adjacent-corners
 Remove adjacent corners.

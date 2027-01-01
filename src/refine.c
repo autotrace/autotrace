@@ -36,6 +36,15 @@ void refine_opts_default(refine_opts *ro)
   ro->trust = 2.0;
 }
 
+gboolean refine_available(void)
+{
+#ifdef HAVE_CAIRO
+  return TRUE;
+#else
+  return FALSE;
+#endif
+}
+
 #ifdef HAVE_CAIRO
 
 #include "autotrace.h"
@@ -124,8 +133,16 @@ static cairo_surface_t *render_splines(const at_spline_list_array_type *sp, int 
   cairo_translate(cr, 0, h);
   cairo_scale(cr, 1, -1);
   fill_splines(cr, sp);
+  /* cairo_create() can hand back an error context under memory pressure while
+     the surface still looks valid, which would make an empty render pass as a
+     loss measurement; fold the context status into the surface check. */
+  gboolean ok = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
   cairo_destroy(cr);
   cairo_surface_flush(surf);
+  if (!ok || !surface_ok(surf)) {
+    cairo_surface_destroy(surf);
+    return NULL;
+  }
   return surf;
 }
 
@@ -143,8 +160,13 @@ static cairo_surface_t *render_region(const at_spline_list_array_type *sp, int r
   cairo_translate(cr, 0, h);
   cairo_scale(cr, 1, -1);
   fill_splines(cr, sp);
+  gboolean ok = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
   cairo_destroy(cr);
   cairo_surface_flush(surf);
+  if (!ok || !surface_ok(surf)) {
+    cairo_surface_destroy(surf);
+    return NULL;
+  }
   return surf;
 }
 
@@ -154,12 +176,21 @@ static cairo_surface_t *render_region(const at_spline_list_array_type *sp, int r
    original OKLab, over the device rect [rx,ry]+[rw,rh].  SURF is either the
    full image (SX=SY=0) or a crop whose top-left is (SX,SY) in device space. */
 static gdouble region_sqd(cairo_surface_t *surf, int sx, int sy, int rx, int ry, int rw, int rh,
-                          const at_oklab *orig, int w)
+                          const at_oklab *orig, int w, at_testcancel_func test_cancel,
+                          gpointer testcancel_data, gboolean *cancelled)
 {
   const unsigned char *data = cairo_image_surface_get_data(surf);
   int stride = cairo_image_surface_get_stride(surf);
   gdouble acc = 0.0;
   for (int dy = 0; dy < rh; dy++) {
+    /* A full-image scan of a large bitmap would otherwise run every pixel before
+       the caller's next cancel poll; check every 64 rows so a cancel is honoured
+       inside the scan too.  The returned sum is discarded once cancelled, so an
+       early return with the partial accumulator is fine.  The small per-slot
+       probes pass a NULL hook and skip this. */
+    if (cancelled && !*cancelled && (dy & 63) == 0 && test_cancel &&
+        (*cancelled = test_cancel(testcancel_data)))
+      return acc;
     const unsigned char *row = data + (gsize)(ry + dy - sy) * stride;
     for (int dx = 0; dx < rw; dx++) {
       /* CAIRO_FORMAT_ARGB32 is a native-endian 32-bit 0xAARRGGBB word, so read
@@ -214,11 +245,75 @@ static gboolean is_corner(const at_spline_type *prev, const at_spline_type *next
   return (ix * ox + iy * oy) / (li * lo) < 0.94; /* < cos(20 deg) */
 }
 
+/* A control point's position as one 64-bit key, for exact-match lookup. */
+static guint64 pack_pos(at_real_coord p)
+{
+  guint32 xb, yb;
+  gfloat fx = p.x, fy = p.y;
+  memcpy(&xb, &fx, sizeof xb);
+  memcpy(&yb, &fy, sizeof yb);
+  return ((guint64)xb << 32) | yb;
+}
+
+/* The positions of control points shared by two different outlines: the two
+   reversed copies of a border between adjacent colour regions, which
+   fitted_splines() fits once and reuses in the other outline reversed, so the
+   copies are bit-identical (issue #338).  Moving one copy and not the other
+   would split the shared edge and let the background show through, so the
+   refiner must leave those points frozen.  A point shared only within one
+   outline (the anchor between its own consecutive segments) is not a border
+   and is not collected here.  The caller owns the returned table. */
+static GHashTable *shared_positions(const at_spline_list_array_type *sp)
+{
+  /* owner: position -> (outline index + 1); shared: the set of positions that
+     turned up in a second outline.  Separate key copies so neither table frees
+     the other's. */
+  GHashTable *owner = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+  GHashTable *shared = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+  for (unsigned i = 0; i < sp->length; i++) {
+    const at_spline_list_type *sl = &sp->data[i];
+    for (unsigned j = 0; j < sl->length; j++) {
+      const at_spline_type *s = &sl->data[j];
+      /* a cubic uses all four points; a line only its endpoints (v[1],v[2]
+         are unused and must not be matched) */
+      int ks[4], nk = 0;
+      ks[nk++] = 0;
+      if (s->degree == AT_CUBICTYPE) {
+        ks[nk++] = 1;
+        ks[nk++] = 2;
+      }
+      ks[nk++] = 3;
+      for (int ki = 0; ki < nk; ki++) {
+        guint64 key = pack_pos(s->v[ks[ki]]);
+        gpointer had = g_hash_table_lookup(owner, &key);
+        if (!had) {
+          guint64 *kk = g_new(guint64, 1);
+          *kk = key;
+          g_hash_table_insert(owner, kk, GUINT_TO_POINTER(i + 1));
+        } else if (GPOINTER_TO_UINT(had) != i + 1 && !g_hash_table_contains(shared, &key)) {
+          guint64 *kk = g_new(guint64, 1);
+          *kk = key;
+          g_hash_table_add(shared, kk);
+        }
+      }
+    }
+  }
+  g_hash_table_destroy(owner);
+  return shared;
+}
+
+static gboolean is_shared(GHashTable *shared, at_real_coord p)
+{
+  guint64 key = pack_pos(p);
+  return g_hash_table_contains(shared, &key);
+}
+
 /* Collect the movable parameters of SP into the caller's SLOTS array (which
    must hold at least 3 per spline): the two control handles of every cubic,
-   and the anchors of smooth curve-curve joins.  Corners, line-art anchors and
-   gradient-filled outlines are left frozen. */
-static int collect_slots(const at_spline_list_array_type *sp, slot_t *slots)
+   and the anchors of smooth curve-curve joins.  Corners, line-art anchors,
+   gradient-filled outlines and the control points of a shared region border
+   (SHARED) are left frozen. */
+static int collect_slots(const at_spline_list_array_type *sp, GHashTable *shared, slot_t *slots)
 {
   int n = 0;
   for (unsigned i = 0; i < sp->length; i++) {
@@ -230,6 +325,8 @@ static int collect_slots(const at_spline_list_array_type *sp, slot_t *slots)
       if (s->degree != AT_CUBICTYPE)
         continue;
       for (int k = 1; k <= 2; k++) {
+        if (is_shared(shared, s->v[k])) /* a shared border's handle: freeze */
+          continue;
         slots[n].npt = 1;
         slots[n].pt[0] = &s->v[k];
         slots[n].nspl = 1;
@@ -247,6 +344,8 @@ static int collect_slots(const at_spline_list_array_type *sp, slot_t *slots)
       if (prev->degree != AT_CUBICTYPE || next->degree != AT_CUBICTYPE)
         continue;
       if (is_corner(prev, next))
+        continue;
+      if (is_shared(shared, prev->v[3])) /* a shared border's anchor: freeze */
         continue;
       slots[n].npt = 2;
       slots[n].pt[0] = &prev->v[3];
@@ -322,14 +421,20 @@ static void slot_region(const slot_t *sl, int w, int h, gdouble pad, int *rx, in
 
 /* ----------------------------------------------------------- the descent */
 
-void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, const refine_opts *ro)
+gboolean refine_splines(at_spline_list_array_type *sp, const at_bitmap *original,
+                        const refine_opts *ro, at_testcancel_func test_cancel,
+                        gpointer testcancel_data, at_progress_func notify_progress,
+                        gpointer progress_data)
 {
   if (!sp || !original || !ro || ro->iterations <= 0 || sp->centerline)
-    return;
+    return FALSE;
 
   int w = AT_BITMAP_WIDTH(original), h = AT_BITMAP_HEIGHT(original);
-  if (w <= 0 || h <= 0 || AT_BITMAP_PLANES(original) < 3)
-    return;
+  int np = AT_BITMAP_PLANES(original);
+  /* One-plane grey and three-plane RGB are the only bitmap kinds AutoTrace
+     produces; a grey original is read with R=G=B below so it refines too. */
+  if (w <= 0 || h <= 0 || (np != 1 && np != 3))
+    return FALSE;
 
   /* This renderer reproduces output-svg.c exactly only for closed, flat-filled
      poly-Bezier outlines.  Anything it would draw differently from the real
@@ -342,59 +447,108 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
     at_spline_list_type *sl = &sp->data[i];
     total += sl->length;
     if (sl->open || sl->gradient)
-      return;
+      return FALSE;
     for (unsigned j = 0; j < sl->length; j++) {
       at_polynomial_degree deg = sl->data[j].degree;
       if (deg != AT_LINEARTYPE && deg != AT_CUBICTYPE)
-        return;
+        return FALSE;
     }
   }
   if (total == 0)
-    return;
+    return FALSE;
 
+  /* Poll cancellation once the flag is not yet set; once it has fired we stop
+     calling the hook, so a client that reports a cancel only once still works
+     (issue #407).  The whole pass is polled -- the setup below renders a full
+     probe and allocates and fills a w*h OKLab buffer, so an already-cancelled
+     request must bail before that work, and the gradient loop is polled so a
+     cancel mid-pass is seen without waiting for it to finish. */
+  gboolean cancelled = FALSE;
+#define REFINE_POLL() (!cancelled && test_cancel && (cancelled = test_cancel(testcancel_data)))
+
+  if (REFINE_POLL())
+    return TRUE;
+
+  GHashTable *shared = shared_positions(sp);
   slot_t *slots = g_new(slot_t, 3 * total + 1);
-  int n = collect_slots(sp, slots);
+  int n = collect_slots(sp, shared, slots);
+  g_hash_table_destroy(shared);
   if (n == 0) {
     g_free(slots);
-    return;
+    return FALSE;
   }
 
   at_color bg = {0xff, 0xff, 0xff};
   if (sp->background_color)
     bg = *sp->background_color;
 
+  if (REFINE_POLL()) {
+    g_free(slots);
+    return TRUE;
+  }
+
   /* Cairo refuses a surface past its size limit; bail (leaving the trace
      unchanged) rather than read pixels from a NULL error surface.  Every later
-     render is this size or smaller, so one probe guards them all. */
+     render is this size, so this probe guards their size -- but not a later
+     out-of-memory failure, which each render below is checked for. */
   cairo_surface_t *probe = render_splines(sp, w, h, bg);
   gboolean probe_ok = surface_ok(probe);
   cairo_surface_destroy(probe);
   if (!probe_ok) {
     g_free(slots);
-    return;
+    return FALSE;
   }
 
   const gdouble PAD = ro->trust + 3.0, SCALE = 1e4 / ((gdouble)w * h);
   const gdouble lam = ro->regularizer, eps = ro->epsilon;
 
+  if (REFINE_POLL()) {
+    g_free(slots);
+    return TRUE;
+  }
+
   /* the input in OKLab, once */
   gsize npix = (gsize)w * h;
   at_oklab *orig = g_new(at_oklab, npix);
-  for (int y = 0; y < h; y++)
+  for (int y = 0; y < h; y++) {
+    if (y % 64 == 0 && REFINE_POLL()) {
+      g_free(orig);
+      g_free(slots);
+      return TRUE;
+    }
     for (int x = 0; x < w; x++) {
       unsigned char *p = AT_BITMAP_PIXEL(original, y, x);
-      orig[(gsize)y * w + x] = at_srgb_to_oklab(p[0], p[1], p[2]);
+      orig[(gsize)y * w + x] =
+          np == 1 ? at_srgb_to_oklab(p[0], p[0], p[0]) : at_srgb_to_oklab(p[0], p[1], p[2]);
     }
+  }
 
   gdouble *m = g_new0(gdouble, 2 * n), *v = g_new0(gdouble, 2 * n);
   gdouble *g = g_new0(gdouble, 2 * n);
   const gdouble b1 = 0.9, b2 = 0.999, e = 1e-8;
   gdouble L0 = -1;
+  /* If a full render fails (out of memory), stop and revert to the fit: a loss
+     can't be measured without it, so the pass must not keep a half-optimised
+     result it cannot judge. */
+  gboolean render_failed = FALSE;
 
   for (int it = 0; it < ro->iterations; it++) {
+    if (REFINE_POLL())
+      break;
     /* one full render per iteration caches the base loss region lookups */
     cairo_surface_t *full = render_splines(sp, w, h, bg);
-    gdouble base_data = region_sqd(full, 0, 0, 0, 0, w, h, orig, w) * SCALE;
+    if (!surface_ok(full)) {
+      cairo_surface_destroy(full);
+      render_failed = TRUE;
+      break;
+    }
+    gdouble base_data =
+        region_sqd(full, 0, 0, 0, 0, w, h, orig, w, test_cancel, testcancel_data, &cancelled) *
+        SCALE;
+    if (cancelled) {
+      cairo_surface_destroy(full);
+      break;
+    }
     if (L0 < 0) {
       gdouble disp = 0;
       for (int i = 0; i < n; i++) {
@@ -406,9 +560,12 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
 
     /* pass 1: localised forward-difference gradient */
     for (int i = 0; i < n; i++) {
+      if (REFINE_POLL())
+        break;
       int rx, ry, rw, rh;
       slot_region(&slots[i], w, h, PAD, &rx, &ry, &rw, &rh);
-      gdouble base_reg = rw && rh ? region_sqd(full, 0, 0, rx, ry, rw, rh, orig, w) : 0;
+      gdouble base_reg =
+          rw && rh ? region_sqd(full, 0, 0, rx, ry, rw, rh, orig, w, NULL, NULL, NULL) : 0;
       for (int d = 0; d < 2; d++) {
         gfloat orig_c = d == 0 ? slots[i].pt[0]->x : slots[i].pt[0]->y;
         gdouble c0 = d == 0 ? slots[i].x0 : slots[i].y0;
@@ -420,7 +577,7 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
         if (rw && rh) {
           cairo_surface_t *rsurf = render_region(sp, rx, ry, rw, rh, h, bg);
           if (surface_ok(rsurf)) {
-            gdouble pert_reg = region_sqd(rsurf, rx, ry, rx, ry, rw, rh, orig, w);
+            gdouble pert_reg = region_sqd(rsurf, rx, ry, rx, ry, rw, rh, orig, w, NULL, NULL, NULL);
             gdata = (pert_reg - base_reg) * SCALE / eps;
           }
           cairo_surface_destroy(rsurf);
@@ -437,6 +594,8 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
       }
     }
     cairo_surface_destroy(full);
+    if (cancelled)
+      break;
 
     /* pass 2: Adam step + trust-region projection */
     for (int i = 0; i < n; i++) {
@@ -466,19 +625,60 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
         slots[i].pt[k]->y = (gfloat)nv[1];
       }
     }
+    /* Report progress over the pass, so a client does not sit at the value
+       trace_bitmap() left (the caller reserves a slice of its range for us). */
+    if (notify_progress)
+      notify_progress((gfloat)(it + 1) / ro->iterations, progress_data);
+  }
+  /* Poll once more: a cancel requested from the last progress callback, or
+     after the loop ran to completion, must still be honoured before the final
+     gate does another full render and returns success. */
+  (void)REFINE_POLL();
+#undef REFINE_POLL
+
+  /* Cancelled: the caller discards SPLINES, so skip the gate and just free. */
+  if (cancelled) {
+    g_free(m);
+    g_free(v);
+    g_free(g);
+    g_free(orig);
+    g_free(slots);
+    return TRUE;
   }
 
-  /* final loss, and the no-regression gate */
-  cairo_surface_t *full = render_splines(sp, w, h, bg);
-  gdouble disp1 = 0;
-  for (int i = 0; i < n; i++) {
-    gdouble dx = slots[i].pt[0]->x - slots[i].x0, dy = slots[i].pt[0]->y - slots[i].y0;
-    disp1 += dx * dx + dy * dy;
+  /* final loss, and the no-regression gate.  Revert to the fit unless a final
+     render succeeds and shows the loss dropped (or if a render failed above). */
+  gboolean revert = render_failed;
+  if (!revert) {
+    cairo_surface_t *full = render_splines(sp, w, h, bg);
+    if (!surface_ok(full))
+      revert = TRUE;
+    else {
+      gdouble disp1 = 0;
+      for (int i = 0; i < n; i++) {
+        gdouble dx = slots[i].pt[0]->x - slots[i].x0, dy = slots[i].pt[0]->y - slots[i].y0;
+        disp1 += dx * dx + dy * dy;
+      }
+      gdouble L1 =
+          region_sqd(full, 0, 0, 0, 0, w, h, orig, w, test_cancel, testcancel_data, &cancelled) *
+              SCALE +
+          lam * disp1 / n;
+      revert = L1 >= L0;
+    }
+    cairo_surface_destroy(full);
+    /* A cancel requested during the final full-image scan is honoured too: the
+       caller discards the splines, so free and report cancellation. */
+    if (cancelled) {
+      g_free(m);
+      g_free(v);
+      g_free(g);
+      g_free(orig);
+      g_free(slots);
+      return TRUE;
+    }
   }
-  gdouble L1 = region_sqd(full, 0, 0, 0, 0, w, h, orig, w) * SCALE + lam * disp1 / n;
-  cairo_surface_destroy(full);
 
-  if (L1 >= L0)
+  if (revert)
     for (int i = 0; i < n; i++)
       for (int k = 0; k < slots[i].npt; k++) {
         slots[i].pt[k]->x = (gfloat)slots[i].x0;
@@ -490,15 +690,24 @@ void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, co
   g_free(g);
   g_free(orig);
   g_free(slots);
+  return FALSE;
 }
 
 #else /* not HAVE_CAIRO */
 
-void refine_splines(at_spline_list_array_type *sp, const at_bitmap *original, const refine_opts *ro)
+gboolean refine_splines(at_spline_list_array_type *sp, const at_bitmap *original,
+                        const refine_opts *ro, at_testcancel_func test_cancel,
+                        gpointer testcancel_data, at_progress_func notify_progress,
+                        gpointer progress_data)
 {
   (void)sp;
   (void)original;
   (void)ro;
+  (void)test_cancel;
+  (void)testcancel_data;
+  (void)notify_progress;
+  (void)progress_data;
+  return FALSE;
 }
 
 #endif /* HAVE_CAIRO */

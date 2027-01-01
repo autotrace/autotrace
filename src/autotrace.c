@@ -41,6 +41,7 @@
 #include "smooth.h"
 #include "antialias.h"
 #include "subpixel.h"
+#include "refine.h"
 
 #include <errno.h>
 #include <locale.h>
@@ -558,6 +559,18 @@ void at_fitting_opts_set_deblock(at_fitting_opts_type *opts, gboolean deblock)
 {
   g_return_if_fail(opts);
   opts->deblock = deblock;
+}
+
+gboolean at_fitting_opts_get_refine(const at_fitting_opts_type *opts)
+{
+  g_return_val_if_fail(opts, FALSE);
+  return opts->refine;
+}
+
+void at_fitting_opts_set_refine(at_fitting_opts_type *opts, gboolean refine)
+{
+  g_return_if_fail(opts);
+  opts->refine = refine;
 }
 
 at_centerline_method at_fitting_opts_get_centerline_method(const at_fitting_opts_type *opts)
@@ -1502,6 +1515,50 @@ static at_bitmap *rgb_copy(const at_bitmap *bitmap, cancel_hook *cancel)
   return rgb;
 }
 
+/* A cancellable deep copy of BITMAP's pixels, for the -refine snapshot of the
+   untouched input (issue #354).  A big image is slow to copy and can be large,
+   so -- like rgb_copy() -- this checks CANCEL before allocating and while
+   copying, and returns NULL if the client cancels (the caller then checks
+   was_cancelled()) or the allocation fails, rather than doing the work after a
+   cancel has already been asked for. */
+static at_bitmap *refine_snapshot(const at_bitmap *bitmap, cancel_hook *cancel)
+{
+  unsigned width = at_bitmap_get_width(bitmap), height = at_bitmap_get_height(bitmap);
+  unsigned planes = at_bitmap_get_planes(bitmap);
+  gsize rowbytes = (gsize)width * planes;
+  unsigned step = rows_per_cancel_check(width);
+  at_bitmap *copy;
+
+  if (cancel_requested(cancel))
+    return NULL;
+  copy = at_bitmap_new(width, height, planes);
+  for (unsigned y = 0; y < height; y++) {
+    if (y && y % step == 0 && cancel_requested(cancel)) {
+      at_bitmap_free(copy);
+      return NULL;
+    }
+    memcpy(copy->bitmap + (gsize)y * rowbytes, bitmap->bitmap + (gsize)y * rowbytes, rowbytes);
+  }
+  return copy;
+}
+
+/* The tail of the progress range reserved for the refinement pass, so a client
+   watching notify_progress does not sit at 1.0 through it (issue #354). */
+#define REFINE_PROGRESS 0.9f
+
+/* Scale a child pass's [0,1] progress into a sub-range [lo,hi] of the whole. */
+typedef struct {
+  at_progress_func notify;
+  gpointer data;
+  gfloat lo, hi;
+} progress_range;
+
+static void ranged_progress(gfloat fraction, gpointer data)
+{
+  progress_range *r = data;
+  r->notify(r->lo + (r->hi - r->lo) * fraction, r->data);
+}
+
 /* at_splines_new_full modifies its argument BITMAP when snap_antialiased,
    despeckle, quantize and/or thin_image are invoked, except as below. */
 at_splines_type *at_splines_new_full(at_bitmap *bitmap, at_fitting_opts_type *opts,
@@ -1514,22 +1571,84 @@ at_splines_type *at_splines_new_full(at_bitmap *bitmap, at_fitting_opts_type *op
   at_bitmap *rgb;
   at_splines_type *splines;
 
+  /* -refine compares the rendered result against the untouched input, but the
+     tracing passes mutate BITMAP in place, so snapshot it first (issue #354).
+     Only snapshot when refinement can actually run: refine_available() is false
+     in a build without cairo, where the copy would be pure overhead.  The
+     snapshot is cancellable, so an already-cancelled request does no work. */
+  gboolean refining = opts->refine && bitmap->bitmap != NULL && refine_available();
+  at_bitmap *refine_orig = NULL;
+  if (refining) {
+    refine_orig = refine_snapshot(bitmap, &cancel);
+    if (refine_orig == NULL) {
+      if (was_cancelled(&cancel))
+        return NULL;
+      refining = FALSE; /* allocation failed: trace without refining */
+    }
+  }
+
+  /* Reserve the tail of the progress range for refinement, so tracing reports
+     up to REFINE_PROGRESS and the refiner carries it the rest of the way. */
+  progress_range trace_range = {notify_progress, progress_data, 0.0f, REFINE_PROGRESS};
+  at_progress_func trace_notify = notify_progress;
+  gpointer trace_data = progress_data;
+  if (refining && notify_progress) {
+    trace_notify = ranged_progress;
+    trace_data = &trace_range;
+  }
+
   /* No pixel of a grey bitmap equals a background colour that isn't grey,
      but each pass reduced such a colour to a grey of its own: the red
      channel, the luminance, or nothing at all (issue #421).  Trace an RGB
      copy instead, so that the result is the same as for an RGB image of
      the same pixels.  The client's bitmap is then left as it was.  */
   if (!(bg && at_bitmap_get_planes(bitmap) == 1 && (bg->r != bg->g || bg->g != bg->b)) ||
-      bitmap->bitmap == NULL)
-    return trace_bitmap(bitmap, opts, msg_func, msg_data, notify_progress, progress_data,
-                        test_cancel, testcancel_data);
-  /* A cancel during the copy is final, as in trace_bitmap() (issue #407).  */
-  rgb = rgb_copy(bitmap, &cancel);
-  if (rgb == NULL)
-    return NULL;
-  splines = trace_bitmap(rgb, opts, msg_func, msg_data, notify_progress, progress_data, test_cancel,
-                         testcancel_data);
-  at_bitmap_free(rgb);
+      bitmap->bitmap == NULL) {
+    splines = trace_bitmap(bitmap, opts, msg_func, msg_data, trace_notify, trace_data, test_cancel,
+                           testcancel_data);
+  } else {
+    /* A cancel during the copy is final, as in trace_bitmap() (issue #407).  */
+    rgb = rgb_copy(bitmap, &cancel);
+    if (rgb == NULL) {
+      if (refine_orig)
+        at_bitmap_free(refine_orig);
+      return NULL;
+    }
+    splines = trace_bitmap(rgb, opts, msg_func, msg_data, trace_notify, trace_data, test_cancel,
+                           testcancel_data);
+    at_bitmap_free(rgb);
+  }
+
+  /* The refinement pass: last, so it polishes the final node set (after any
+     -simplify).  It only moves control points, keeps the node count, and
+     reverts itself if it would not improve the rendered result.  It can be
+     long, so it honours the client's cancel through the same remembered hook
+     as the rest of the trace: on cancel it returns TRUE and we discard the
+     splines and report cancellation with NULL (issues #372, #407). */
+  if (splines && refine_orig) {
+    refine_opts ro;
+    refine_opts_default(&ro);
+    progress_range refine_range = {notify_progress, progress_data, REFINE_PROGRESS, 1.0f};
+    gboolean cancelled = refine_splines(splines, refine_orig, &ro, remembered_cancel, &cancel,
+                                        notify_progress ? ranged_progress : NULL,
+                                        notify_progress ? &refine_range : NULL);
+    /* Honour cancellation even when refinement was skipped: refine_splines()
+       returns FALSE without polling for a centerline, a gradient or arc fill,
+       or a degenerate array, so poll once here so a cancel requested around
+       that still yields the documented NULL (issues #372, #407). */
+    if (cancelled || cancel_requested(&cancel)) {
+      at_splines_free(splines);
+      at_bitmap_free(refine_orig);
+      return NULL;
+    }
+  }
+  if (refine_orig)
+    at_bitmap_free(refine_orig);
+  /* Tracing was scaled to end at REFINE_PROGRESS when refining, so deliver the
+     final 1.0 here -- the refiner reports it only when it has iterations to
+     run, not when it is a no-op, and the client must still reach 100%. */
+  if (refining && notify_progress && splines)
+    notify_progress(1.0f, progress_data);
   return splines;
 }
 

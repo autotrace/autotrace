@@ -516,6 +516,7 @@ fitting_opts_type new_fitting_opts(void)
   fitting_opts.watershed_detail = 128;
   fitting_opts.watershed_min_area = 16;
   fitting_opts.deblock = FALSE;
+  fitting_opts.refine = FALSE;
 
   return (fitting_opts);
 }

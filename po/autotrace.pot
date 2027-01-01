@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.50.0\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-30 13:40+0100\n"
+"POT-Creation-Date: 2027-01-01 18:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -324,6 +324,14 @@ msgid ""
 "cropped JPEG, whose blocks no longer start at the corner, works too; large "
 "steps, which are real edges, are kept, and an image with no block grid is "
 "left unchanged.  Default: off."
+msgstr ""
+
+#: src/autotrace.h
+msgid ""
+"refine: after fitting, adjust the Bezier control points so the rendered "
+"outline matches the input image more closely, at the same node count (no "
+"splits or merges).  Helps most on anti-aliased art; needs a build with "
+"cairo, and never makes a trace worse.  Default: off."
 msgstr ""
 
 #: src/color.c
