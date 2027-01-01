@@ -195,6 +195,34 @@ fi
 AM_CONDITIONAL(HAVE_LIBPNG, test $HAVE_LIBPNG = yes)
 
 dnl
+dnl cairo (optional: the -refine post-fit curve refinement, issue #354).
+dnl Refinement renders the fitted fills with cairo -- the rasteriser librsvg
+dnl draws SVG with -- and nudges the control points to match the input better.
+dnl Without cairo the feature compiles to a no-op and -refine is rejected.
+dnl
+AC_ARG_WITH(cairo,
+[  --with-cairo  compile with cairo for -refine curve refinement (default: auto)
+  --without-cairo  compile without cairo (-refine unavailable)],,with_cairo=auto)
+AS_CASE([$with_cairo], [yes|no|auto], [],
+	[AC_MSG_ERROR([--with-cairo takes yes, no or auto, not '$with_cairo'])])
+
+HAVE_CAIRO=no
+if test "x${with_cairo}" != xno; then
+	PKG_CHECK_MODULES([CAIRO],[cairo],
+		  [
+		   HAVE_CAIRO=yes
+		   AC_DEFINE(HAVE_CAIRO,1,[Define to 1 if cairo is available for curve refinement])
+		   ],
+		   [
+		    if test "x${with_cairo}" = xyes; then
+		      AC_MSG_ERROR([--with-cairo given but cairo (cairo.pc) was not found])
+		    fi
+		    AC_MSG_WARN([*** cairo not found; -refine curve refinement disabled. ***])
+		    ])
+fi
+AM_CONDITIONAL(HAVE_CAIRO, test $HAVE_CAIRO = yes)
+
+dnl
 dnl zlib (for the compressed-SVG .svgz writer, issue #352)
 dnl
 dnl Prefer pkg-config, but fall back to the plain library and header: on macOS

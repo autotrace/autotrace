@@ -150,6 +150,8 @@ libautotrace_la_SOURCES =\
 		src/simplify.h \
 		src/watershed.c \
 		src/watershed.h \
+		src/refine.c \
+		src/refine.h \
 		src/exception.c \
 		src/image-proc.c \
 		src/image-proc.h \
@@ -178,6 +180,7 @@ libautotrace_la_LIBADD =			\
 		$(LIBPNG_LIBS)			\
 		$(ZLIB_LIBS)			\
 		$(LIBPSTOEDIT_LIBS)		\
+		$(CAIRO_LIBS)			\
 		$(GLIB2_LIBS)			\
 		$(LTLIBINTL)			\
 		-lm
@@ -195,7 +198,7 @@ autotrace_SOURCES=\
 		src/atou.h				\
 		src/main.c
 
-AM_CPPFLAGS = -DG_LOG_DOMAIN=\"autotrace\" $(GRAPHICSMAGICK_CFLAGS) $(IMAGEMAGICK_CFLAGS) $(LIBPNG_CFLAGS) $(ZLIB_CFLAGS) $(LIBPSTOEDIT_CFLAGS) $(GLIB2_CFLAGS) -DLOCALEDIR=\""$(datadir)/locale"\"
+AM_CPPFLAGS = -DG_LOG_DOMAIN=\"autotrace\" $(GRAPHICSMAGICK_CFLAGS) $(IMAGEMAGICK_CFLAGS) $(LIBPNG_CFLAGS) $(ZLIB_CFLAGS) $(LIBPSTOEDIT_CFLAGS) $(CAIRO_CFLAGS) $(GLIB2_CFLAGS) -DLOCALEDIR=\""$(datadir)/locale"\"
 
 autotrace_LDADD =				\
 		libautotrace.la			\
@@ -204,6 +207,7 @@ autotrace_LDADD =				\
 		$(LIBPNG_LIBS)		\
 		$(ZLIB_LIBS)			\
 		$(LIBPSTOEDIT_LIBS)		\
+		$(CAIRO_LIBS)			\
 		$(GLIB2_LIBS)			\
 		$(POPT_LIBS)			\
 		$(INTLLIBS)			\
@@ -247,6 +251,15 @@ tests_helpers_gerror_SOURCES = tests/helpers/gerror.c
 tests_helpers_gerror_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
 tests_helpers_gerror_LDADD = libautotrace.la $(GLIB2_LIBS)
 
+# The refinement helper only makes sense when the library has cairo (otherwise
+# refine_splines() is a no-op); its tests/other-refine/run skips when absent.
+if HAVE_CAIRO
+check_PROGRAMS += tests/helpers/refine-test
+tests_helpers_refine_test_SOURCES = tests/helpers/refine-test.c
+tests_helpers_refine_test_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src
+tests_helpers_refine_test_LDADD = libautotrace.la $(GLIB2_LIBS) -lm
+endif
+
 # EXTRA_DIST ships tests/ as a whole, which would include the helpers'
 # in-tree build products and break an out-of-tree build of the tarball.
 dist-hook:
@@ -256,7 +269,8 @@ dist-hook:
 	    gerror gerror.exe cdt-test cdt-test.exe \
 	    chordal-axis-test chordal-axis-test.exe \
 	    centerline-cat-test centerline-cat-test.exe \
-	    accessors-test accessors-test.exe
+	    accessors-test accessors-test.exe \
+	    refine-test refine-test.exe
 
 check-local:
 	AUTOTRACE="$(abs_builddir)/$(bin_PROGRAMS)" $(srcdir)/tests/runtests.sh

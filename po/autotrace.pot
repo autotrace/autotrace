@@ -1,5 +1,5 @@
 # AutoTrace translation template.
-# SPDX-FileCopyrightText: © 2000-2026 AutoTrace contributors
+# SPDX-FileCopyrightText: © 2000-2027 AutoTrace contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 #, fuzzy
@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: autotrace 0.50.0\n"
 "Report-Msgid-Bugs-To: https://github.com/autotrace/autotrace/issues\n"
-"POT-Creation-Date: 2026-12-28 09:07+0100\n"
+"POT-Creation-Date: 2026-12-30 13:40+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
