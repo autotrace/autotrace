@@ -771,6 +771,15 @@ void at_bitmap_get_color(const at_bitmap *bitmap, unsigned int row, unsigned int
                          at_color *color);
 gboolean at_bitmap_equal_color(const at_bitmap *bitmap, unsigned int row, unsigned int col,
                                at_color *color);
+
+/* The raw pixel buffer: width*height*planes bytes, row-major, one byte per
+   channel, the same format at_bitmap_new_from_data() takes (NULL if BITMAP is
+   NULL).  This is a documented data format rather than part of the struct
+   layout (issue #574), so reading or filling pixels through it stays a
+   pointer away even once the struct is opaque, with no copy.  The buffer is
+   owned by BITMAP and valid until at_bitmap_free(). */
+unsigned char *at_bitmap_get_bits(at_bitmap *bitmap);
+
 void at_bitmap_free(at_bitmap *bitmap);
 
 /* --------------------------------------------------------------------- *
@@ -848,6 +857,19 @@ gboolean at_splines_is_centerline(const at_splines_type *splines);
 
 /* The number of outlines in the result. */
 unsigned at_splines_output_count(const at_splines_type *splines);
+
+/* TRUE for a trace that keeps stroke width (-preserve-width), and the
+   width-weight factor that went with it, both inherited from the fitting
+   options (see at_fitting_opts_get_preserve_width / _width_weight_factor).
+   FALSE / 0 if SPLINES is NULL. */
+gboolean at_splines_is_preserve_width(const at_splines_type *splines);
+gfloat at_splines_width_weight_factor(const at_splines_type *splines);
+
+/* The background colour that was ignored while tracing (-background-color): a
+   borrowed read-only pointer owned by SPLINES and valid until at_splines_free,
+   or NULL if none was set (or SPLINES is NULL).  Must not be modified or
+   freed. */
+const at_color *at_splines_background_color(const at_splines_type *splines);
 
 /* The fill colour of outline OUTLINE (a zeroed colour if OUTLINE is out of
    range). */

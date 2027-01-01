@@ -1042,6 +1042,12 @@ unsigned short at_bitmap_get_planes(const at_bitmap *bitmap)
   return (unsigned short)bitmap->np;
 }
 
+unsigned char *at_bitmap_get_bits(at_bitmap *bitmap)
+{
+  g_return_val_if_fail(bitmap != NULL, NULL);
+  return bitmap->bitmap;
+}
+
 void at_bitmap_get_color(const at_bitmap *bitmap, unsigned int row, unsigned int col,
                          at_color *color)
 {
@@ -1874,6 +1880,24 @@ unsigned at_splines_output_count(const at_splines_type *splines)
 {
   g_return_val_if_fail(splines != NULL, 0);
   return splines->length;
+}
+
+gboolean at_splines_is_preserve_width(const at_splines_type *splines)
+{
+  g_return_val_if_fail(splines != NULL, FALSE);
+  return splines->preserve_width;
+}
+
+gfloat at_splines_width_weight_factor(const at_splines_type *splines)
+{
+  g_return_val_if_fail(splines != NULL, 0.0f);
+  return splines->width_weight_factor;
+}
+
+const at_color *at_splines_background_color(const at_splines_type *splines)
+{
+  g_return_val_if_fail(splines != NULL, NULL);
+  return splines->background_color;
 }
 
 at_color at_splines_output_color(const at_splines_type *splines, unsigned outline)

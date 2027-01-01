@@ -59,6 +59,15 @@ int main(void)
     g_printerr("bitmap dimensions wrong after new_from_data\n");
     return 1;
   }
+  /* The raw-buffer accessor (#574): non-NULL, stable across calls, and holding
+     the copied pixels -- the white background at byte 0, the black square at
+     the centre -- proving it hands back the live buffer, not a copy. */
+  unsigned char *bits = at_bitmap_get_bits(bm);
+  if (bits == NULL || at_bitmap_get_bits(bm) != bits || bits[0] != 0xff ||
+      bits[(((gsize)30 * W) + 30) * 3] != 0x00) {
+    g_printerr("at_bitmap_get_bits returned the wrong buffer\n");
+    return 1;
+  }
 
   /* Degenerate or unsupported inputs must be rejected, not crash.  (A small
      stack buffer, since px has been freed above.) */
@@ -102,6 +111,14 @@ int main(void)
   }
   if (at_splines_is_centerline(sp) != sp->centerline) {
     g_printerr("is_centerline disagrees with the struct\n");
+    rc = 1;
+  }
+  /* The remaining result-level members (#574): both read the same field, so an
+     exact comparison is right, and the background colour is a borrowed pointer. */
+  if (at_splines_is_preserve_width(sp) != sp->preserve_width ||
+      at_splines_width_weight_factor(sp) != sp->width_weight_factor ||
+      at_splines_background_color(sp) != sp->background_color) {
+    g_printerr("preserve_width/width_weight_factor/background_color disagrees with the struct\n");
     rc = 1;
   }
   /* A NULL width/height out-parameter must be tolerated. */
