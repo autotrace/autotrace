@@ -15,6 +15,7 @@
 /* TODO: Unify output codes and input codes. */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "private.h"
 #include "output.h"
 #include "filename.h"

@@ -63,6 +63,12 @@ extern at_bitmap at_bitmap_init(unsigned char *area, unsigned int width, unsigne
 
 /* TODO: free storage */
 
+/* These AT_BITMAP_* macros read at_bitmap's members directly, so they compile
+   only where the struct body is visible (inside libautotrace).  at_bitmap is an
+   opaque type to outside clients (issue #574): build a bitmap with
+   at_bitmap_new()/at_bitmap_new_from_data() and read it with
+   at_bitmap_get_width()/_height()/_planes()/_bits()/_color() instead. */
+
 /* The number of color planes of each pixel */
 #define AT_BITMAP_PLANES(b) ((b)->np)
 

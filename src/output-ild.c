@@ -13,6 +13,7 @@
 #include "logreport.h"
 #include "byteorder.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-ild.h"
 #include <glib.h>
 

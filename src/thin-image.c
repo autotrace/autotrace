@@ -8,6 +8,7 @@
  */
 
 #include "thin-image.h"
+#include "autotrace-private.h"
 #include "logreport.h"
 #include <glib.h>
 #include <string.h>

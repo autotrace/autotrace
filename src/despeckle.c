@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "logreport.h"
+#include "autotrace-private.h"
 #include "despeckle.h"
 #include <glib.h>
 

@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-plt.h"
 
 #define NUM_SPLINES 8

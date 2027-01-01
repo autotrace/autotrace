@@ -28,6 +28,7 @@
    features it cannot place exactly still stay roughly in place.  */
 
 #include "subpixel.h"
+#include "autotrace-private.h"
 #include <glib.h>
 #include <math.h>
 

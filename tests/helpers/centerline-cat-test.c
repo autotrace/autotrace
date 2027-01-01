@@ -37,6 +37,10 @@
 #include "centerline-cat.h"
 #include "exception.h"
 #include "pxl-outline.h"
+/* A white-box test of the internal CAT centerline code: it fills input bitmaps
+   by member (bitmap->bitmap), so it needs the layout from the private header
+   (the public structs are opaque, issue #574). */
+#include "autotrace-private.h"
 
 static int fails = 0;
 #define CHECK(cond, ...)                                                                           \

@@ -27,6 +27,10 @@
 
 #include "autotrace.h"
 #include "output.h"
+/* A white-box test: it checks each accessor against the struct member it reads,
+   so it needs the member layout from the private header (the public structs are
+   opaque, issue #574). */
+#include "autotrace-private.h"
 
 #include <glib.h>
 #include <string.h>

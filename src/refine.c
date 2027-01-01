@@ -48,6 +48,7 @@ gboolean refine_available(void)
 #ifdef HAVE_CAIRO
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "input.h"
 #include "oklab.h"
 #include "spline.h"

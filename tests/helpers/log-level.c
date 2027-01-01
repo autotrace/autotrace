@@ -52,9 +52,10 @@ static gint trace(void)
   at_splines_type *splines;
   unsigned y;
 
-  memset(bitmap->bitmap, 255, 20 * 20);
+  unsigned char *bits = at_bitmap_get_bits(bitmap);
+  memset(bits, 255, 20 * 20);
   for (y = 5; y < 15; y++)
-    memset(bitmap->bitmap + y * 20 + 5, 0, 10);
+    memset(bits + y * 20 + 5, 0, 10);
   g_atomic_int_set(&debug_messages, 0);
   splines = at_splines_new(bitmap, opts, NULL, NULL);
   if (splines)

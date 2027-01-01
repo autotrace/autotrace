@@ -21,6 +21,7 @@
 #endif
 
 #include "config.h"
+#include "autotrace-private.h"
 
 #include "autotrace-gobject.h"
 #include "private.h"

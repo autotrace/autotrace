@@ -15,6 +15,7 @@
 #include "output-pdf.h"
 #include "gradient.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>

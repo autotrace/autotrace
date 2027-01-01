@@ -15,6 +15,7 @@
 #include "palette.h"
 #include "oklab.h"
 #include "input.h" /* AT_BITMAP_* accessors */
+#include "autotrace-private.h"
 
 #include <glib.h>
 

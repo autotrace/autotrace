@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include "logreport.h"
+#include "autotrace-private.h"
 #include <glib.h>
 #include "quantize.h"
 #include "oklab.h"

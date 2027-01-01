@@ -11,6 +11,7 @@
 
 #include "color.h"
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-sk.h"
 
 static void out_splines(FILE *file, spline_list_array_type shape)

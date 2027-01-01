@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "logreport.h"
+#include "autotrace-private.h"
 #include "smooth.h"
 #include <glib.h>
 

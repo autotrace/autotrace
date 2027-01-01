@@ -19,6 +19,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "config.h"
+#include "autotrace-private.h"
 
 #include "output-svgz.h"
 #include "output-svg.h"

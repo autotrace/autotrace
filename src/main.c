@@ -66,7 +66,7 @@ static gboolean report_progress = FALSE;
 #define dot_printer_char '|'
 static void dot_printer(gfloat percentage, gpointer client_data);
 
-static char *read_command_line(int, char *[], at_fitting_opts_type *, at_input_opts_type *,
+static char *read_command_line(int, char *[], at_fitting_opts_type **, at_input_opts_type *,
                                at_output_opts_type *);
 
 static void dump(at_bitmap *bitmap, FILE *fp);
@@ -114,7 +114,7 @@ int main(int argc, char *argv[])
   input_opts = at_input_opts_new();
   output_opts = at_output_opts_new();
 
-  input_name = read_command_line(argc, argv, fitting_opts, input_opts, output_opts);
+  input_name = read_command_line(argc, argv, &fitting_opts, input_opts, output_opts);
 
   if (output_name != NULL && input_name != NULL && 0 == g_ascii_strcasecmp(output_name, input_name))
     FATAL(_("Input and output file may not be the same"));
@@ -485,9 +485,8 @@ static void set_palette_from_list(at_fitting_opts_type *opts, const char *list)
   g_strfreev(tokens);
   if (n == 0)
     FATAL(_("palette has no colours"));
-  g_free(opts->palette);
-  opts->palette = pal;
-  opts->palette_count = n;
+  at_fitting_opts_set_palette(opts, pal, n); /* copies */
+  g_free(pal);
 }
 
 /* As set_palette_from_list(), reading the list from PATH: one colour a line,
@@ -515,9 +514,13 @@ static void set_palette_from_file(at_fitting_opts_type *opts, const char *path)
 
 /* We return the name of the image to process.  */
 
-static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fitting_opts,
+static char *read_command_line(int argc, char *argv[], at_fitting_opts_type **fitting_opts_ref,
                                at_input_opts_type *input_opts, at_output_opts_type *output_opts)
 {
+  /* A local alias so the option-setting code below reads naturally; a -preset
+     replaces the whole options object, which is published back through
+     *fitting_opts_ref (the struct is opaque, so it cannot be copied in place). */
+  at_fitting_opts_type *fitting_opts = *fitting_opts_ref;
   int g; /* `getopt' return code.  */
   int option_index;
   /* -W and -H share one unit; this tracks whether one was set explicitly,
@@ -606,11 +609,12 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
     preset = at_fitting_opts_new_preset(optarg);
     if (preset == NULL)
       FATAL(_("Preset %s doesn't exist; -list-presets lists them"), optarg);
-    /* The last -preset wins, so start from the defaults each time.  */
-    g_free(fitting_opts->background_color);
-    *fitting_opts = *preset;
-    preset->background_color = NULL;
-    at_fitting_opts_free(preset);
+    /* The last -preset wins, so start from the defaults each time.  The opts
+       struct is opaque, so replace the whole object (taking ownership of
+       PRESET) rather than copying its members, and publish it to the caller. */
+    at_fitting_opts_free(fitting_opts);
+    fitting_opts = preset;
+    *fitting_opts_ref = fitting_opts;
   }
   opterr = 1;
   optind = 0;
@@ -630,97 +634,100 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
     if (ARGUMENT_IS("background-color")) {
       g_autoptr(GError) error = NULL;
 
-      fitting_opts->background_color = at_color_parse(optarg, &error);
+      at_color *bg = at_color_parse(optarg, &error);
       if (error)
         FATAL("%s", error->message);
-      input_opts->background_color = at_color_copy(fitting_opts->background_color);
+      at_fitting_opts_set_background_color(fitting_opts, bg);
+      /* input_opts is not opaque; hand it the parsed colour (set_ above copied
+         it), so no extra copy or free is needed. */
+      input_opts->background_color = bg;
     }
 
     else if (ARGUMENT_IS("compress"))
-      output_opts->compress = TRUE;
+      at_output_opts_set_compress(output_opts, TRUE);
 
     else if (ARGUMENT_IS("centerline"))
-      fitting_opts->centerline = TRUE;
+      at_fitting_opts_set_centerline(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("centerline-clean"))
-      fitting_opts->centerline_clean = TRUE;
+      at_fitting_opts_set_centerline_clean(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("centerline-method")) {
       if (0 == g_ascii_strcasecmp(optarg, "rosenfeld"))
-        fitting_opts->centerline_method = AT_CENTERLINE_ROSENFELD;
+        at_fitting_opts_set_centerline_method(fitting_opts, AT_CENTERLINE_ROSENFELD);
       else if (0 == g_ascii_strcasecmp(optarg, "cat"))
-        fitting_opts->centerline_method = AT_CENTERLINE_CAT;
+        at_fitting_opts_set_centerline_method(fitting_opts, AT_CENTERLINE_CAT);
       else
         FATAL(_("Unknown centerline method %s; use `rosenfeld' or `cat'"), optarg);
     }
 
     else if (ARGUMENT_IS("charcode")) {
-      fitting_opts->charcode = strtoul(optarg, 0, 0);
-      input_opts->charcode = fitting_opts->charcode;
+      at_fitting_opts_set_charcode(fitting_opts, strtoul(optarg, 0, 0));
+      input_opts->charcode = at_fitting_opts_get_charcode(fitting_opts);
     }
 
     else if (ARGUMENT_IS("color-count"))
-      fitting_opts->color_count = atou(optarg);
+      at_fitting_opts_set_color_count(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("color-space")) {
       if (0 == g_ascii_strcasecmp(optarg, "rgb"))
-        fitting_opts->color_space = AT_COLOR_SPACE_RGB;
+        at_fitting_opts_set_color_space(fitting_opts, AT_COLOR_SPACE_RGB);
       else if (0 == g_ascii_strcasecmp(optarg, "oklab"))
-        fitting_opts->color_space = AT_COLOR_SPACE_OKLAB;
+        at_fitting_opts_set_color_space(fitting_opts, AT_COLOR_SPACE_OKLAB);
       else
         FATAL(_("Unknown color space %s; use `rgb' or `oklab'"), optarg);
     }
 
     else if (ARGUMENT_IS("corner-always-threshold"))
-      fitting_opts->corner_always_threshold = parse_real(optarg);
+      at_fitting_opts_set_corner_always_threshold(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("corner-surround"))
-      fitting_opts->corner_surround = atou(optarg);
+      at_fitting_opts_set_corner_surround(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("corner-threshold"))
-      fitting_opts->corner_threshold = parse_real(optarg);
+      at_fitting_opts_set_corner_threshold(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("deblock"))
-      fitting_opts->deblock = TRUE;
+      at_fitting_opts_set_deblock(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("despeckle-level"))
-      fitting_opts->despeckle_level = atou(optarg);
+      at_fitting_opts_set_despeckle_level(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("despeckle-tightness"))
-      fitting_opts->despeckle_tightness = parse_real(optarg);
+      at_fitting_opts_set_despeckle_tightness(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("dpi"))
-      output_opts->dpi = atou(optarg);
+      at_output_opts_set_dpi(output_opts, atou(optarg));
 
     else if (ARGUMENT_IS("dxf-splines"))
-      output_opts->dxf_splines = TRUE;
+      at_output_opts_set_dxf_splines(output_opts, TRUE);
 
     else if (ARGUMENT_IS("error-threshold"))
-      fitting_opts->error_threshold = parse_real(optarg);
+      at_fitting_opts_set_error_threshold(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("filter-iterations"))
-      fitting_opts->filter_iterations = atou(optarg);
+      at_fitting_opts_set_filter_iterations(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("gradients"))
-      fitting_opts->gradients = TRUE;
+      at_fitting_opts_set_gradients(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("W") || ARGUMENT_IS("H")) {
       /* Resize the output to this width (-W) or height (-H), in SVG; see
          at_output_opts_type.new_width (issue #52).  */
-      at_output_dimension_unit u = output_opts->unit;
+      at_output_dimension_unit u = at_output_opts_get_unit(output_opts);
       gboolean has_unit;
       gfloat value = parse_dimension(optarg, &u, &has_unit);
 
       if (has_unit) {
-        if (resize_unit_set && u != output_opts->unit)
+        if (resize_unit_set && u != at_output_opts_get_unit(output_opts))
           FATAL(_("-W and -H must use the same unit"));
-        output_opts->unit = u;
+        at_output_opts_set_unit(output_opts, u);
         resize_unit_set = TRUE;
       }
       if (ARGUMENT_IS("W"))
-        output_opts->new_width = value;
+        at_output_opts_set_new_width(output_opts, value);
       else
-        output_opts->new_height = value;
+        at_output_opts_set_new_height(output_opts, value);
     }
 
     else if (ARGUMENT_IS("help")) {
@@ -742,16 +749,16 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
     }
 
     else if (ARGUMENT_IS("keep-knees"))
-      fitting_opts->keep_knees = TRUE;
+      at_fitting_opts_set_keep_knees(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("log"))
       set_log_level(optarg);
 
     else if (ARGUMENT_IS("line-reversion-threshold"))
-      fitting_opts->line_reversion_threshold = parse_real(optarg);
+      at_fitting_opts_set_line_reversion_threshold(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("line-threshold"))
-      fitting_opts->line_threshold = parse_real(optarg);
+      at_fitting_opts_set_line_threshold(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("list-input-formats")) {
       fprintf(stderr, _("Supported input formats:\n"));
@@ -774,7 +781,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
     }
 
     else if (ARGUMENT_IS("noise-removal"))
-      fitting_opts->noise_removal = parse_real(optarg);
+      at_fitting_opts_set_noise_removal(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("output-file"))
       /* "-" is the usual spelling for standard output, which an empty
@@ -788,19 +795,19 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
     }
 
     else if (ARGUMENT_IS("preserve-width"))
-      fitting_opts->preserve_width = TRUE;
+      at_fitting_opts_set_preserve_width(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("preset"))
       ; /* Applied by the first pass above.  */
 
     else if (ARGUMENT_IS("adaptive-threshold"))
-      fitting_opts->adaptive_threshold = TRUE;
+      at_fitting_opts_set_adaptive_threshold(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("adaptive-threshold-window"))
-      fitting_opts->adaptive_threshold_window = atou(optarg);
+      at_fitting_opts_set_adaptive_threshold_window(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("adaptive-threshold-sensitivity"))
-      fitting_opts->adaptive_threshold_sensitivity = parse_real(optarg);
+      at_fitting_opts_set_adaptive_threshold_sensitivity(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("palette"))
       set_palette_from_list(fitting_opts, optarg);
@@ -809,52 +816,52 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
       set_palette_from_file(fitting_opts, optarg);
 
     else if (ARGUMENT_IS("snap-antialiasing"))
-      fitting_opts->snap_antialiasing = TRUE;
+      at_fitting_opts_set_snap_antialiasing(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("subpixel-edges"))
-      fitting_opts->subpixel_edges = TRUE;
+      at_fitting_opts_set_subpixel_edges(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("remove-adjacent-corners"))
-      fitting_opts->remove_adjacent_corners = TRUE;
+      at_fitting_opts_set_remove_adjacent_corners(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("restore-corners"))
-      fitting_opts->restore_corners = TRUE;
+      at_fitting_opts_set_restore_corners(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("recognize-lines"))
-      fitting_opts->recognize_lines = TRUE;
+      at_fitting_opts_set_recognize_lines(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("recognize-arcs"))
-      fitting_opts->recognize_arcs = TRUE;
+      at_fitting_opts_set_recognize_arcs(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("refine"))
-      fitting_opts->refine = TRUE;
+      at_fitting_opts_set_refine(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("simplify"))
-      fitting_opts->simplify_tolerance = parse_real(optarg);
+      at_fitting_opts_set_simplify_tolerance(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("smoothness"))
-      fitting_opts->smoothness = parse_real(optarg);
+      at_fitting_opts_set_smoothness(fitting_opts, parse_real(optarg));
 
     else if (ARGUMENT_IS("svg-separate-paths"))
-      output_opts->svg_separate_paths = TRUE;
+      at_output_opts_set_svg_separate_paths(output_opts, TRUE);
 
     else if (ARGUMENT_IS("tangent-surround"))
-      fitting_opts->tangent_surround = atou(optarg);
+      at_fitting_opts_set_tangent_surround(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("version"))
       printf(_("AutoTrace version %s.\n"), at_version(FALSE));
 
     else if (ARGUMENT_IS("watershed"))
-      fitting_opts->watershed = TRUE;
+      at_fitting_opts_set_watershed(fitting_opts, TRUE);
 
     else if (ARGUMENT_IS("watershed-detail"))
-      fitting_opts->watershed_detail = atou(optarg);
+      at_fitting_opts_set_watershed_detail(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("watershed-min-area"))
-      fitting_opts->watershed_min_area = atou(optarg);
+      at_fitting_opts_set_watershed_min_area(fitting_opts, atou(optarg));
 
     else if (ARGUMENT_IS("width-weight-factor"))
-      fitting_opts->width_weight_factor = parse_real(optarg);
+      at_fitting_opts_set_width_weight_factor(fitting_opts, parse_real(optarg));
 
     /* Else it was just a flag; getopt has already done the assignment.  */
   }
@@ -938,7 +945,7 @@ static void dump(at_bitmap *bitmap, FILE *fp)
   gsize size = (gsize)at_bitmap_get_width(bitmap) * at_bitmap_get_height(bitmap) *
                at_bitmap_get_planes(bitmap);
 
-  fwrite(AT_BITMAP_BITS(bitmap), 1, size, fp);
+  fwrite(at_bitmap_get_bits(bitmap), 1, size, fp);
 }
 
 /* Print the message of a failed read, trace or write, and stop with exit

@@ -16,6 +16,7 @@
 #endif /* Def: HAVE_CONFIG_H */
 
 #include "input.h"
+#include "autotrace-private.h"
 #include "input-magick.h"
 #include "private.h"
 #include "logreport.h"

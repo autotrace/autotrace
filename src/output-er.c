@@ -10,6 +10,7 @@
  */
 
 #include "spline.h"
+#include "autotrace-private.h"
 #include "output-er.h"
 #include <glib.h>
 

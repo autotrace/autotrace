@@ -15,6 +15,7 @@
 
 #include "deblock.h"
 #include "input.h" /* AT_BITMAP_* accessors */
+#include "autotrace-private.h"
 
 #include <glib.h>
 #include <math.h>

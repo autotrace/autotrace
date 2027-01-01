@@ -13,6 +13,7 @@
 #include "color.h"
 #include "output-cgm.h"
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include <string.h>
 #include <glib.h>
 

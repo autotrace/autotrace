@@ -11,6 +11,7 @@
  */
 
 #include "autotrace.h"
+#include "autotrace-private.h"
 #include "fit.h"
 #include "logreport.h"
 #include "spline.h"
