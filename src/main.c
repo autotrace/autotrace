@@ -408,6 +408,10 @@ static gfloat parse_dimension(const gchar *s, at_output_dimension_unit *unit, gb
 -recognize-arcs: replace a closed outline that is really a circle or an\n\
     ellipse with a single exact arc, for cleaner technical drawings, logos\n\
     and CNC/laser art.  Default doesn't.\n\n\
+-refine: after fitting, adjust the Bezier control points so the rendered\n\
+    outline matches the input image more closely, at the same node count (no\n\
+    splits or merges).  Helps most on anti-aliased art; needs a build with\n\
+    cairo, and never makes a trace worse.  Default doesn't.\n\n\
 -remove-adjacent-corners: remove corners that are adjacent.\n\n\
 -restore-corners: put back a sharp corner that anti-aliasing or blur has\n\
     rounded, by fitting a line to the edge on either side of the bend and\n\
@@ -561,6 +565,7 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
                                   {"preset", 1, 0, 0},
                                   {"recognize-lines", 0, 0, 0},
                                   {"recognize-arcs", 0, 0, 0},
+                                  {"refine", 0, 0, 0},
                                   {"remove-adjacent-corners", 0, 0, 0},
                                   {"report-progress", 0, (int *)&report_progress, 1},
                                   {"restore-corners", 0, 0, 0},
@@ -820,6 +825,9 @@ static char *read_command_line(int argc, char *argv[], at_fitting_opts_type *fit
 
     else if (ARGUMENT_IS("recognize-arcs"))
       fitting_opts->recognize_arcs = TRUE;
+
+    else if (ARGUMENT_IS("refine"))
+      fitting_opts->refine = TRUE;
 
     else if (ARGUMENT_IS("simplify"))
       fitting_opts->simplify_tolerance = parse_real(optarg);

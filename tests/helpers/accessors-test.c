@@ -244,6 +244,7 @@ int main(void)
   CK(adaptive_threshold, TRUE);
   CK(watershed, TRUE);
   CK(deblock, TRUE);
+  CK(refine, TRUE);
   CK(centerline_method, AT_CENTERLINE_CAT);
   CK(color_space, AT_COLOR_SPACE_OKLAB);
 #undef CK
