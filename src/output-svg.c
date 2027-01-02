@@ -17,6 +17,44 @@
 #include "arc.h"
 #include <math.h>
 
+/* Emit one path-data coordinate.  "%g" spends most of a dense trace inside
+   glibc's float formatter (printf_fp), yet almost every fill/outline
+   coordinate is an exact pixel boundary -- an integer -- which "%g" prints as
+   plain digits with no point or exponent when |v| < 1e6 (#620).  Print those
+   directly and skip the formatter.  Everything else falls through to "%g"
+   unchanged: a zero (possibly signed, which "%g" shows as "-0"), a value at or
+   above 1e6 (where "%g" uses exponent form), and any fractional value.
+
+   nearbyint() gives the nearest integer without raising FE_INEXACT, unlike
+   floor()/rint(), which raise it for a fractional value (GCC inlines them as
+   roundsd without the suppress-precision bit) and would fault a client that
+   traps FE_INEXACT.  The "v == nearbyint(v)" test is exact on purpose: a
+   tolerance would misprint a near-integer such as 5.00003, which "%g" shows
+   with decimals at that magnitude.  v is then integral and in range, so
+   (long)v is exact. */
+static void svg_coord(FILE *file, double v)
+{
+  if (v != 0.0 && v == nearbyint(v) && fabs(v) < 1e6)
+    fprintf(file, "%ld", (long)v);
+  else
+    fprintf(file, "%g", v);
+}
+
+/* Emit a path-data command: its letter, then its N coordinates separated by
+   single spaces, exactly as "%c%g %g..." did, with each coordinate routed
+   through svg_coord().  */
+static void svg_path_cmd(FILE *file, char cmd, const double *v, unsigned n)
+{
+  unsigned i;
+
+  fputc(cmd, file);
+  for (i = 0; i < n; i++) {
+    if (i > 0)
+      fputc(' ', file);
+    svg_coord(file, v[i]);
+  }
+}
+
 /* With -preserve-width the centerline fitter stores the distance from each
    point to the edge of the stroke, scaled by the width weight factor, in the
    z coordinate.  Average it over the stroke and double it to get a stroke
@@ -151,20 +189,33 @@ static void out_splines(FILE *file, spline_list_array_type shape, int height, gb
       double ax = cx - rx * ct, ay = cy - rx * st; /* phi = pi */
       double rot = fabs(th) < 1e-9 ? 0.0 : -th * 180.0 / G_PI;
       int sweep = list.clockwise ? 0 : 1;
-      fprintf(file, "M%g %g", sx, height - sy);
-      fprintf(file, "A%g %g %g 0 %d %g %g", rx, ry, rot, sweep, ax, height - ay);
-      fprintf(file, "A%g %g %g 0 %d %g %g", rx, ry, rot, sweep, sx, height - sy);
+      svg_path_cmd(file, 'M', (double[]){sx, height - sy}, 2);
+      /* An arc command interleaves the flags with the coordinates, so emit
+         its "rx ry rot", then the fixed large-arc/sweep flags, then the two
+         endpoint coordinates. */
+      svg_path_cmd(file, 'A', (double[]){rx, ry, rot}, 3);
+      fprintf(file, " 0 %d ", sweep);
+      svg_coord(file, ax);
+      fputc(' ', file);
+      svg_coord(file, height - ay);
+      svg_path_cmd(file, 'A', (double[]){rx, ry, rot}, 3);
+      fprintf(file, " 0 %d ", sweep);
+      svg_coord(file, sx);
+      fputc(' ', file);
+      svg_coord(file, height - sy);
       last_color = list.color;
     } else {
-      fprintf(file, "M%g %g", START_POINT(first).x, height - START_POINT(first).y);
+      svg_path_cmd(file, 'M', (double[]){START_POINT(first).x, height - START_POINT(first).y}, 2);
       for (this_spline = 0; this_spline < SPLINE_LIST_LENGTH(list); this_spline++) {
         spline_type s = SPLINE_LIST_ELT(list, this_spline);
 
         if (SPLINE_DEGREE(s) == LINEARTYPE) {
-          fprintf(file, "L%g %g", END_POINT(s).x, height - END_POINT(s).y);
+          svg_path_cmd(file, 'L', (double[]){END_POINT(s).x, height - END_POINT(s).y}, 2);
         } else {
-          fprintf(file, "C%g %g %g %g %g %g", CONTROL1(s).x, height - CONTROL1(s).y, CONTROL2(s).x,
-                  height - CONTROL2(s).y, END_POINT(s).x, height - END_POINT(s).y);
+          svg_path_cmd(file, 'C',
+                       (double[]){CONTROL1(s).x, height - CONTROL1(s).y, CONTROL2(s).x,
+                                  height - CONTROL2(s).y, END_POINT(s).x, height - END_POINT(s).y},
+                       6);
         }
         last_color = list.color;
       }
