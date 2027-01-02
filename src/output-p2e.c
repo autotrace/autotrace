@@ -30,8 +30,20 @@
 #define OUT_REAL(r)                                                                                \
   do {                                                                                             \
     double _r = (r);                                                                               \
-    double _frac = fabs(_r - round(_r));                                                           \
-    fprintf(ps_file, _frac < 0.0001 ? "%.0f " : "%.3f ", _r);                                      \
+    double _rr = round(_r);                                                                        \
+    double _frac = fabs(_r - _rr);                                                                 \
+    /* Print an in-range, non-zero integer-valued coordinate as a plain integer,                   \
+       skipping glibc's costly float formatter (printf_fp) that dominates a dense                  \
+       trace (#620).  nearbyint() rounds per the current FP rounding mode just as                  \
+       "%.0f" does, but never raises FE_INEXACT; |_r| < 2^53 keeps the value an                    \
+       exact integer inside gint64's range on every platform.  So the fast path                    \
+       emits byte-for-byte what "%.0f" would; zero (a tiny negative still prints                   \
+       "-0"), out-of-range and fractional values fall through to the original. */                  \
+    gint64 _v = (_frac < 0.0001 && fabs(_r) < 0x1p53) ? (gint64)nearbyint(_r) : 0;                 \
+    if (_v != 0)                                                                                   \
+      fprintf(ps_file, "%" G_GINT64_FORMAT " ", _v);                                               \
+    else                                                                                           \
+      fprintf(ps_file, _frac < 0.0001 ? "%.0f " : "%.3f ", _r);                                    \
   } while (0)
 
 /* For a PostScript command with two real arguments, e.g., lineto.  OP
