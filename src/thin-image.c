@@ -65,67 +65,151 @@ static unsigned char todelete[512] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
+/* Bounding box of one colour's pixels (inclusive). */
+typedef struct {
+  unsigned int x0, y0, x1, y1;
+} colour_bbox;
+
+/* Thin one 3-plane colour within its bounding box BB.  Cropping to the tight
+   box is exact: no pixel of COLOUR lies outside it, so every such pixel's
+   neighbours beyond the box are a different colour, which thin3() already
+   treats as background -- the same as the image edge.  thin3() only ever
+   writes COLOUR pixels (setting deleted ones to BG_COLOR), so copying the whole
+   cropped region back leaves the other colours untouched. */
+static void thin3_bbox(at_bitmap *image, const Pixel colour, const Pixel bg_color,
+                       const colour_bbox *bb, cancel_hook *cancel)
+{
+  unsigned int width = AT_BITMAP_WIDTH(image);
+  unsigned int w = bb->x1 - bb->x0 + 1, h = bb->y1 - bb->y0 + 1, y;
+  at_bitmap sub;
+  g_autofree unsigned char *sub_data = g_new(unsigned char, (gsize)w *h * 3);
+
+  sub.width = w;
+  sub.height = h;
+  sub.np = 3;
+  sub.bitmap = sub_data;
+  for (y = 0; y < h; y++) {
+    if (cancel_requested(cancel))
+      return;
+    memcpy(sub_data + (gsize)y * w * 3, image->bitmap + ((gsize)(bb->y0 + y) * width + bb->x0) * 3,
+           (gsize)w * 3);
+  }
+  thin3(&sub, colour, bg_color, cancel);
+  /* On cancellation the traced result is discarded, so skip the write-back
+     rather than copy a large crop the caller will throw away (#623). */
+  for (y = 0; y < h; y++) {
+    if (cancel_requested(cancel))
+      return;
+    memcpy(image->bitmap + ((gsize)(bb->y0 + y) * width + bb->x0) * 3, sub_data + (gsize)y * w * 3,
+           (gsize)w * 3);
+  }
+}
+
+/* As thin3_bbox() but for a 1-plane (grey) image. */
+static void thin1_bbox(at_bitmap *image, unsigned char colour, unsigned char bg_color,
+                       const colour_bbox *bb, cancel_hook *cancel)
+{
+  unsigned int width = AT_BITMAP_WIDTH(image);
+  unsigned int w = bb->x1 - bb->x0 + 1, h = bb->y1 - bb->y0 + 1, y;
+  at_bitmap sub;
+  g_autofree unsigned char *sub_data = g_new(unsigned char, (gsize)w *h);
+
+  sub.width = w;
+  sub.height = h;
+  sub.np = 1;
+  sub.bitmap = sub_data;
+  for (y = 0; y < h; y++) {
+    if (cancel_requested(cancel))
+      return;
+    memcpy(sub_data + (gsize)y * w, image->bitmap + (gsize)(bb->y0 + y) * width + bb->x0, (gsize)w);
+  }
+  thin1(&sub, colour, bg_color, cancel);
+  /* On cancellation the traced result is discarded, so skip the write-back
+     rather than copy a large crop the caller will throw away (#623). */
+  for (y = 0; y < h; y++) {
+    if (cancel_requested(cancel))
+      return;
+    memcpy(image->bitmap + (gsize)(bb->y0 + y) * width + bb->x0, sub_data + (gsize)y * w, (gsize)w);
+  }
+}
+
+/* Record that colour KEY has a pixel at (X, Y), extending its bounding box. */
+static void note_colour(GHashTable *boxes, guint key, unsigned int x, unsigned int y)
+{
+  colour_bbox *bb = g_hash_table_lookup(boxes, GUINT_TO_POINTER(key));
+  if (bb == NULL) {
+    bb = g_new(colour_bbox, 1);
+    bb->x0 = bb->x1 = x;
+    bb->y0 = bb->y1 = y;
+    g_hash_table_insert(boxes, GUINT_TO_POINTER(key), bb);
+  } else {
+    if (x < bb->x0)
+      bb->x0 = x;
+    if (x > bb->x1)
+      bb->x1 = x;
+    if (y < bb->y0)
+      bb->y0 = y;
+    if (y > bb->y1)
+      bb->y1 = y;
+  }
+}
+
 void thin_image(at_bitmap *image, const at_color *bg, cancel_hook *cancel, at_exception_type *exp)
 {
-  /* This is nasty as we need to call thin once for each
-   * colour in the image the way I do this is to keep a second
-   * copy of the bitmap and to use this to keep
-   * track of which colours have not yet been processed,
-   * trades time for pathological case memory.....*/
-  gint64 m, n, num_pixels;
-  at_bitmap bm;
-  g_autofree unsigned char *bm_data = NULL; // Autofree pointer
+  /* Thin once per distinct non-background colour.  Rather than rescan the whole
+     image for every colour (which made a many-coloured image pathologically
+     slow, #621), enumerate the colours and their bounding boxes in one pass and
+     thin each colour inside its own box.  The colours are independent -- thin3()
+     and thin1() only touch pixels equal to the colour -- so the order does not
+     matter and the result is identical to the old per-colour full-image scan. */
   unsigned int spp = AT_BITMAP_PLANES(image), width = AT_BITMAP_WIDTH(image),
                height = AT_BITMAP_HEIGHT(image);
-  gsize size = (gsize)height * width * spp;
+  gint64 n, num_pixels = (gint64)height * width;
   at_color background = bg ? *bg : (at_color){0xff, 0xff, 0xff};
+  GHashTable *boxes;
+  GHashTableIter iter;
+  gpointer key, val;
 
-  /* Before the copy, which is as big as the image.  */
   if (cancel_requested(cancel))
     return;
 
-  bm.height = image->height;
-  bm.width = image->width;
-  bm.np = image->np;
-  bm_data = g_new(unsigned char, size);
-  bm.bitmap = bm_data; // Point struct member to autofree'd memory
-  memcpy(bm.bitmap, image->bitmap, size);
-  /* that clones the image */
+  if (spp != 3 && spp != 1) {
+    LOG("thin_image: %u-plane images are not supported", spp);
+    at_exception_fatal(exp, "thin_image: wrong plane images are passed");
+    return;
+  }
 
-  num_pixels = (gint64)height * width;
-  switch (spp) {
-  case 3: {
-    Pixel *ptr = (Pixel *)AT_BITMAP_BITS(&bm);
+  boxes = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+
+  if (spp == 3) {
+    Pixel *ptr = (Pixel *)AT_BITMAP_BITS(image);
     Pixel bg_color;
     bg_color[0] = background.r;
     bg_color[1] = background.g;
     bg_color[2] = background.b;
 
-    for (n = num_pixels - 1; n >= 0L; --n) {
-      Pixel p;
-
-      if (n % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel))
+    for (n = 0; n < num_pixels; n++) {
+      if (n % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel)) {
+        g_hash_table_destroy(boxes);
         return;
-      PIXEL_SET(p, ptr[n]);
-      if (!PIXEL_EQUAL(p, bg_color)) {
-        if (cancel_requested(cancel))
-          return;
-        /* we have a new colour in the image */
-        DEBUG("Thinning colour (%x, %x, %x)\n", p[0], p[1], p[2]);
-        for (m = n - 1; m >= 0L; --m) {
-          if (m % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel))
-            return;
-          if (PIXEL_EQUAL(ptr[m], p))
-            PIXEL_SET(ptr[m], bg_color);
-        }
-        thin3(image, p, bg_color, cancel);
+      }
+      if (!PIXEL_EQUAL(ptr[n], bg_color)) {
+        guint k = ((guint)ptr[n][0] << 16) | ((guint)ptr[n][1] << 8) | (guint)ptr[n][2];
+        note_colour(boxes, k, (unsigned int)(n % width), (unsigned int)(n / width));
       }
     }
-    break;
-  }
 
-  case 1: {
-    unsigned char *ptr = AT_BITMAP_BITS(&bm);
+    g_hash_table_iter_init(&iter, boxes);
+    while (g_hash_table_iter_next(&iter, &key, &val)) {
+      guint k = GPOINTER_TO_UINT(key);
+      Pixel colour = {(unsigned char)(k >> 16), (unsigned char)(k >> 8), (unsigned char)k};
+      if (cancel_requested(cancel))
+        break;
+      DEBUG("Thinning colour (%x, %x, %x)\n", colour[0], colour[1], colour[2]);
+      thin3_bbox(image, colour, bg_color, (const colour_bbox *)val, cancel);
+    }
+  } else { /* spp == 1 */
+    unsigned char *ptr = AT_BITMAP_BITS(image);
     unsigned char bg_color;
 
     if (background.r == background.g && background.g == background.b)
@@ -133,32 +217,26 @@ void thin_image(at_bitmap *image, const at_color *bg, cancel_hook *cancel, at_ex
     else
       bg_color = at_color_luminance(&background);
 
-    for (n = num_pixels - 1; n >= 0L; --n) {
-      unsigned char c = ptr[n];
-      if (n % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel))
+    for (n = 0; n < num_pixels; n++) {
+      if (n % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel)) {
+        g_hash_table_destroy(boxes);
         return;
-      if (c != bg_color) {
-        if (cancel_requested(cancel))
-          return;
-        DEBUG("Thinning colour %x\n", c);
-        for (m = n - 1; m >= 0L; --m) {
-          if (m % STEPS_PER_CANCEL_CHECK == 0 && cancel_requested(cancel))
-            return;
-          if (ptr[m] == c)
-            ptr[m] = bg_color;
-        }
-        thin1(image, c, bg_color, cancel);
       }
+      if (ptr[n] != bg_color)
+        note_colour(boxes, (guint)ptr[n], (unsigned int)(n % width), (unsigned int)(n / width));
     }
-    break;
+
+    g_hash_table_iter_init(&iter, boxes);
+    while (g_hash_table_iter_next(&iter, &key, &val)) {
+      unsigned char colour = (unsigned char)GPOINTER_TO_UINT(key);
+      if (cancel_requested(cancel))
+        break;
+      DEBUG("Thinning colour %x\n", colour);
+      thin1_bbox(image, colour, bg_color, (const colour_bbox *)val, cancel);
+    }
   }
 
-  default: {
-    LOG("thin_image: %u-plane images are not supported", spp);
-    at_exception_fatal(exp, "thin_image: wrong plane images are passed");
-    break;
-  }
-  }
+  g_hash_table_destroy(boxes);
 }
 
 static void thin3(at_bitmap *image, const Pixel colour, const Pixel bg_color, cancel_hook *cancel)
